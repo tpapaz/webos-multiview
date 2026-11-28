@@ -42,6 +42,19 @@ test('attributes nested calls and out-of-order replies with reused tokens to the
     assert.doesNotMatch(JSON.stringify(report), /private-|:client|:backend/);
 });
 
+test('distinguishes HDMI 2 from HDMI 1 on interleaved receiver replies and rejects a shared pipeline', () => {
+    const hdmi2 = select('private-A', 2);
+    const rows = [hdmi2, b, getA, getB, grant(getB, 0), grant(getA, 1), reply(b), reply(hdmi2)];
+    assert.deepEqual(run(rows).events.map(e => [e.port, e.kind, e.receiverIndex]), [
+        [2,'receiver_assigned',1], [1,'receiver_assigned',0]
+    ]);
+    const rebound = select('private-A', 1);
+    const report = run([hdmi2, reply(hdmi2), rebound, reply(rebound), getA, grant(getA, 1)]);
+    assert.deepEqual(report.events.map(e => [e.port, e.reason]), [
+        [2,'unproven_port_binding'], [1,'unproven_port_binding']
+    ]);
+});
+
 test('requires matching service, successful switch and allocation, full pipeline ID and one VHDMIRX index', () => {
     const good = grant(getA, 1);
     const output = (change, answer = reply(a)) => run([a, getA, change, answer]).events[0];

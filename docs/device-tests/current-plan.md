@@ -66,6 +66,43 @@ and submitted zero launches. [Playback preflight](c1-journal.md#hdmi-4-and-silen
 3. **Test the move before starting HDMI 4.** Only after ownership passes and an app-permitted selector uniquely targets that video path, observe the same HDMI 1 context move from MAIN to SUB0, MAIN clear and the laptop resume motion. A setter acknowledgment alone is insufficient. If the move fails, stop there. [Move and observation contract](../research/c1-hdmi-interface-map.md#move-hdmi-1-to-sub0-before-opening-hdmi-4)
 4. **Test overlap once after the move passes.** Start HDMI 4 on MAIN, verify the pass condition above, close each owned session and record restoration. A freeze or handoff closes this configuration. Record which gate failed in the journal before considering a different mechanism.
 
+## Feasibility of a fresh HDMI 2 capture
+
+**Review only, C1 03.53.45.** A manual stock switch could characterize one
+HDMI 2 startup. Observing two overlapping receiver grants requires a
+producer that keeps HDMI 1 live while it opens HDMI 2. The native pair
+design is parked. An ordinary input switch can release or reuse the first
+session. [Pair design](archive/c1-dual-hdmi-design.md#required-before-a-runnable-proposal)
+
+Before another device window, verify the following distinctions in offline
+replay and identify an existing C1 evidence source for each required field.
+
+1. **Receiver.** Arm before either relevant open or reconnect. Retain the
+   backend port switch and the TV resource manager's request and reply in
+   the same capture, including full pipeline IDs, endpoints, tokens and
+   returned type-19 index. Also retain media registration and the server's
+   indexed `acquireComplete` callback. That callback alone identifies a
+   connection. Attributing it to a jack needs a proven pipeline-to-connection
+   link through the same slot lifetime. Conditional TVRM logs can omit that
+   link and slot resets can be silent. [Receiver decoder](../research/c1-receiver-decoder.md#offline-receiver-decoder)
+2. **First scaler.** Establish fresh logical and element opens, the port-2
+   binding, its video child's registration and accepted owner. Retain every
+   scaler request for that child from registration onward, including the
+   first `ACQUIRE_REQUEST`. Record when the child actually applies the
+   secondary role if claiming selection before acquisition. A `setSink`
+   acknowledgment or later `SUB0` output alone cannot establish that order.
+   The offline checker consumes ordered, source-validated events. A live
+   source proving freshness and role application is still unresolved.
+   [First-request evidence fields](archive/c1-dual-hdmi-design.md#hdmi-2-first-scaler-request)
+3. **Overlap and completeness.** Cover both sessions through release,
+   disconnect, preemption and teardown within the trial bounds. Preserve the
+   order of causally linked events across sources. A cap, rotation gap or
+   ambiguous identity makes the affected finding unknown. Record visible
+   independent motion and isolated close separately. The old HDMI 1 monitor
+   exports receiver completions only. Repeating its 46-second window or
+   extending the previous HDMI 2 window cannot supply these joins.
+   [HDMI 1 receipt](c1-journal.md#stock-hdmi-1-receiver-grant-window) · [HDMI 2 receipt](c1-journal.md#stock-hdmi-2-switch--read-only-log-capture)
+
 ## TV readiness
 
 - **Offline work** can proceed with the TV off. Use saved files and receipts when

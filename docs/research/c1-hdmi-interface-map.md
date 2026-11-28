@@ -148,6 +148,44 @@ interval to apply `SUB0` to the fresh connector before it starts.
 
 ## Can HDMI 2 select SUB0 during setup?
 
+### Saved G4 receiver and scaler comparison
+
+**Offline comparison, 2026-11-28.** On the OLED77G4WUA 03.11.20 image,
+`libgibb-pipeline.so.1.0.0` (SHA-256 prefix `8007c9f309dc`) calls the TV
+resource manager from pipeline load at `0x1f8ba`. The wrapper passes the
+pipeline string to `tvrmclient_request_resource` at `0x23e8a–0x23e98` and
+converts the returned resource list at `0x23ea6`. The request schema in
+`etc/palm/schemas/tvrm/tvrm.api.requestResource.schema:5–12` names the
+pipeline, input and purpose. HDMI 2's assigned receiver and whether HDMI 1
+retained its receiver are **unknown** from these static inputs.
+
+The G4's `etc/configd/layers/devicename/o24/extinput-service.json:2–4`
+declares two video HDMI receivers. The separate media-server inventory in
+`etc/umediaserver/umediaserver_resource_config.txt:92–94,284–298` lists
+three `VHDMIRX` units and one each of `MAIN_SCALER`, `SUB_SCALER` and
+`SUB_SCALER2`. Our OLED55C14LB 03.53.45 also reported two in the
+external-input setting. Neither count identifies a grant to a jack.
+[C1 configuration receipt](../device-tests/archive/c1-hdmi-collection-2026-11-15-to-17.md#vhdmirx-configuration--passive-qualified-key-reads)
+
+On the G4, stock HDMI 2 opens with its app/window ID and selects port 2.
+The connector separately consumes the controller's **current** participants.
+If HDMI 2 occupies the secondary slot in a two-app side-by-side layout, the
+handler selects type 4 (`libav-connector.so.1.0.0`, `0x34300–0x34302`).
+If that type is in place at first preparation, it requests `SUB_SCALER`
+(`0x18e9a`). An empty initial list can release readiness at the default type 2
+and permit `MAIN_SCALER` (`0x18eac`). A nonempty list that omits HDMI 2
+leaves the fresh connector waiting. The requested launch order alone cannot
+distinguish these branches. [G4 comparison](prior-art.md#retail-g4-comparison)
+
+The saved C1 stock port-2 trace joins switch 333 to output 395 on `MAIN`.
+It cannot attribute request 343 to that port. Accepted owner 595 and request
+623 refer to a different pipeline. The separate capped log's receiver
+completion omits its state and index. Re-reading these inputs cannot recover
+the missing grant or first request. A new comparison needs a continuous
+dual-input trace that joins both ports to overlapping receiver grants and
+identifies the second connector's role at its first scaler request.
+[C1 capture and identity checks](#does-the-stock-hdmi-2-caller-select-sub0-before-its-first-scaler-request) · [Receiver receipts](#where-does-the-separate-receiver-get-its-index)
+
 ### Does the stock HDMI 2 caller select SUB0 before its first scaler request?
 
 **Unknown on the C1 running 03.53.45.** The saved stock switch identifies

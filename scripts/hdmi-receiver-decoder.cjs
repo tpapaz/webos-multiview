@@ -92,7 +92,8 @@ function resourceEvent(call) {
 function tvrmEvents(calls) {
     const switches = calls.filter(c => c.method === 'switchExternalInput');
     const operations = calls.filter(c => c.destination === tvrm);
-    const inputs = new Set(switches.filter(c => [1,4].includes(c.payload.portId)).map(c => c.payload.pipelineId));
+    const targetSwitches = switches.filter(c => [1,2,4].includes(c.payload.portId));
+    const inputs = new Set(targetSwitches.map(c => c.payload.pipelineId));
     const events = [];
     for (const id of inputs) {
         if (!isId(id)) throw Error('invalid_pipeline');
@@ -104,7 +105,7 @@ function tvrmEvents(calls) {
         const collision = calls.some(c => isId(c.payload.pipelineId) && c.payload.pipelineId !== id &&
             c.payload.pipelineId.slice(0,31) === id.slice(0,31));
         if (bindings.length !== 1 || collision || !accepted(binding)) {
-            for (const candidate of bindings.filter(c => [1,4].includes(c.payload.portId))) {
+            for (const candidate of targetSwitches.filter(c => c.payload.pipelineId === id)) {
                 events.push({port: candidate.payload.portId, callLine: candidate.line,
                     kind: 'unknown', reason: 'unproven_port_binding'});
             }

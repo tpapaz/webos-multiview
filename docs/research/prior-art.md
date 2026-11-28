@@ -268,8 +268,10 @@ None of these sources establishes independently live HDMI 1 + HDMI 2 on C1.
 
 The public C1 kernel archive adds per-port receiver declarations. The next
 hardware question is whether two of those receivers can feed separately owned
-display paths. A useful stock C2 or G4 comparison would follow both inputs
-from receiver allocation through the first scaler request for each connector.
+display paths. The [saved G4 comparison](c1-hdmi-interface-map.md#saved-g4-receiver-and-scaler-comparison)
+now identifies the resource request and conditional secondary selection.
+A recorded stock dual-HDMI launch would establish which branch ran if it
+captures both receiver grants and the second connector's first scaler request.
 The C1 reopening condition still requires that evidence for an app-owned
 HDMI 2 path on 03.53.45. [C1 archive findings](c1-hdmi-interface-map.md#what-does-lgs-public-o20-archive-show) · [Parked HDMI 1 + HDMI 2 design](../device-tests/archive/c1-dual-hdmi-design.md#required-before-a-runnable-proposal)
 
