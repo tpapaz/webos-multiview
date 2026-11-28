@@ -1,14 +1,14 @@
 // Offline only. Inputs are private, source-validated capture records in producer order.
 const maxBytes = 64 * 1024;
 const eventKinds = new Set(['open', 'bind', 'element_open', 'register', 'associate', 'acquire', 'grant', 'descriptor']);
-const identifier = value => typeof value === 'string' && /^[A-Za-z0-9_.:-]{1,128}$/.test(value);
+const identifier = value => typeof value === 'string' && /^[A-Za-z0-9_.:+=/-]{1,192}$/.test(value);
 const scaler = name => typeof name === 'string' && (name === 'SCALER' || name.endsWith('_SCALER'));
-const unknown = reason => ({status: 'unknown', port: 2, firstScaler: null, reason});
+const unknownForPort = (reason, port = null) => ({status: 'unknown', port, firstScaler: null, reason});
 
 function parseAcquire(event) {
     if (event.source !== 'media-server' || event.eventId !== 'ACQUIRE_REQUEST' ||
         typeof event.message !== 'string' || event.message.length > 8192) return null;
-    const match = /^connectionId: ([A-Za-z0-9_.:-]{1,128})\. resources: (\[[^\r\n]*\])$/.exec(event.message);
+    const match = /^connectionId: ([A-Za-z0-9_.:+=/-]{1,192})\. resources: (\[[^\r\n]*\])$/.exec(event.message);
     if (!match) return null;
     try {
         const resources = JSON.parse(match[2]);
@@ -22,7 +22,9 @@ function parseAcquire(event) {
 }
 
 function classify(record) {
-    const {version, coverage, events} = record || {};
+    const {version, coverage, events, targetPort = 2} = record || {};
+    if (targetPort !== 2 && targetPort !== 4) return unknownForPort('invalid_target_port');
+    const unknown = reason => unknownForPort(reason, targetPort);
     if (version !== 1 || !Array.isArray(events) || events.length > 256 ||
         events.some(event => !eventKinds.has(event?.kind))) return unknown('invalid_record');
     if (coverage?.startedBeforeOpen !== true || coverage?.continuous !== true ||
@@ -33,10 +35,10 @@ function classify(record) {
         return found.length === 1 ? found[0] : undefined;
     }
 
-    const bind = unique('bind', event => event.port === 2);
+    const bind = unique('bind', event => event.port === targetPort);
     if (!bind || !identifier(bind.logicalId) || !identifier(bind.serviceId) ||
         unique('bind', event => event.logicalId === bind.logicalId) !== bind ||
-        unique('bind', event => event.serviceId === bind.serviceId) !== bind) return unknown('hdmi2_binding_unproven');
+        unique('bind', event => event.serviceId === bind.serviceId) !== bind) return unknown('hdmi' + targetPort + '_binding_unproven');
     const open = unique('open', event => event.logicalId === bind.logicalId);
     if (open?.disposition !== 'fresh' || !identifier(open.logicalId)) return unknown('fresh_open_unproven');
     const element = unique('element_open', event => event.serviceId === bind.serviceId);
@@ -82,7 +84,7 @@ function classify(record) {
         if (scalers.size !== 1) return unknown('ambiguous_first_scaler');
         const [firstScaler] = scalers;
         if (firstScaler !== 'MAIN_SCALER' && firstScaler !== 'SUB_SCALER') return unknown('unclassified_first_scaler');
-        return {status: 'first_request_observed', port: 2, firstScaler,
+        return {status: 'first_request_observed', port: targetPort, firstScaler,
             associationOrder: associationIndex < index ? 'before_request' : 'after_request'};
     }
     return unknown('no_scaler_request');
@@ -93,13 +95,13 @@ async function run() {
     const chunks = [];
     for await (const chunk of process.stdin) {
         bytes += chunk.length;
-        if (bytes > maxBytes) return unknown('capture_size_cap');
+        if (bytes > maxBytes) return unknownForPort('capture_size_cap');
         chunks.push(chunk);
     }
     try {
         return classify(JSON.parse(Buffer.concat(chunks).toString('utf8')));
     } catch {
-        return unknown('invalid_record');
+        return unknownForPort('invalid_record');
     }
 }
 
@@ -107,8 +109,8 @@ if (require.main === module) run().then(result => {
     console.log(JSON.stringify(result));
     if (result.status === 'unknown') process.exitCode = 1;
 }, () => {
-    console.log(JSON.stringify(unknown('unreadable_input')));
+    console.log(JSON.stringify(unknownForPort('unreadable_input')));
     process.exitCode = 1;
 });
 
-module.exports = {classify};
+module.exports = {classify, parseAcquire, identifier, scaler};

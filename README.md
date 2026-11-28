@@ -10,39 +10,31 @@ Research starts with physical HDMI and the built-in tuner.
 
 ## What works today
 
-On the **LG OLED55C14LB running firmware 03.53.45**, native probe 0.1.12
-showed moving HDMI 4 with sound in an app window for eight seconds.
-Normal picture, sound and remote control returned on exit.
-[Device test](docs/device-tests/c1-journal.md#0112-physical-hdmi-4--moving-picture-and-sound)
+On the **LG OLED55C14LB running firmware 03.53.45**, our app can show a
+physical HDMI picture. Native probe 0.1.12 displayed the PS5 on HDMI 4
+with sound and restored normal viewing on exit. Browser pair probe 0.1.2
+could show HDMI 4 and laptop HDMI 1 in turn. **Two independently live
+HDMI pictures in the app remain unproven.**
+[Native control](docs/device-tests/c1-journal.md#0112-physical-hdmi-4--moving-picture-and-sound) · [In-app pair trial](docs/device-tests/c1-journal.md#browser-hdmi-pair--40-second-retry)
 
 ## Which sources play together?
 
-The matrix records C1 device trials by input type. A pass means both pictures
-advanced together. A fail means the tested setup did not achieve overlap.
+| Pair tested on this C1 | Observed outcome |
+|---|---|
+| HDMI 4 + HDMI 1 | HDMI 4 froze when HDMI 1 played and resumed when HDMI 1 closed. [Pair trial](docs/device-tests/c1-journal.md#browser-hdmi-pair--40-second-retry) |
+| HDMI 4 + built-in tuner | The live channel replaced HDMI 4. HDMI 4 resumed when the tuner closed. [Tuner trial](docs/device-tests/c1-journal.md#hdmi-4-and-live-tuner-playback) |
+| Two local clips | Both clocks briefly advanced on separate video surfaces. Audio ownership and sustained playback remain open. [Local clip trial](docs/device-tests/c1-journal.md#phase-1) |
 
-✅ **Pass** · ❌ **Fail** · **—** Untested
-
-| Source type | HDMI | Live TV (tuner) | Local clip | Network video | webOS app |
-|:---|:---:|:---:|:---:|:---:|:---:|
-| **HDMI** | ❌ Fail | ❌ Fail | — | — | — |
-| **Live TV (tuner)** | ❌ Fail | — | — | — | — |
-| **Local clip** | — | — | ✅ Pass | — | — |
-| **Network video** | — | — | — | — | — |
-| **webOS app** | — | — | — | — | — |
-
-- **HDMI + HDMI** took turns in the browser probe. HDMI 4 resumed after HDMI 1 closed. [HDMI pair trial](docs/device-tests/c1-journal.md#browser-hdmi-pair--40-second-retry)
-- **HDMI + live TV** took turns in the browser probe. HDMI 4 resumed after the tuner preview closed. [Tuner playback trial](docs/device-tests/c1-journal.md#hdmi-4-and-live-tuner-playback)
-- **Local clip + local clip** briefly played in separate windows with both pictures moving. Audio ownership and sustained playback remain open. [Local clip trial](docs/device-tests/c1-journal.md#phase-1)
-
-Network video includes IPTV. Three or more sources require their own trial.
-[Source combinations](docs/research/c1-hdmi-evidence-ledger.md#source-combinations)
+Other combinations, including IPTV, have separate evidence and readiness
+records. [Source combinations](docs/research/c1-hdmi-evidence-ledger.md#source-combinations)
 
 ## Where Phase 2 stands
 
-The hardware milestone is **independently live HDMI 1 + HDMI 2**. C1 pair
-trials are parked pending evidence of a second app-owned playback path.
-For two live TV channels, the offline allocator kept the first channel's
-allocation and granted no second decoder.
+The next research question is whether our app can start the HDMI 4 video
+child on the secondary scaler, leaving the main scaler for HDMI 1. A stock
+PS5 watch verified the normal main-scaler allocation. The app still needs
+a way to choose the secondary role before the child's first request.
+The hardware milestone remains **independently live HDMI 1 + HDMI 2**.
 [Trial reopening conditions](STATUS.md#c1-trial-readiness) · [Roadmap](ROADMAP.md#phase-2-route-to-two-pictures)
 
 ## Concept layouts

@@ -42,10 +42,9 @@ for trial readiness and the evidence needed to resume each route.
 
 ## Phase 2 route to two pictures
 
-1. **One physical input — verified.** The native app displayed HDMI 4 with sound. The browser probe also displayed laptop HDMI 1.
-2. **Two physical inputs — parked.** The available HDMI 4 + HDMI 1 pair handed off between sources. Reopen that route when the app can establish fresh ownership and address its video connector. The defining milestone remains independently live HDMI 1 + HDMI 2.
-3. **HDMI + built-in tuner — parked on C1.** The tested browser setup handed off between sources. The gate remains a separate app-owned output for each input and independent cleanup. [Device plan](docs/device-tests/current-plan.md#hdmi-4-and-a-live-tv-channel)
-4. **Two built-in TV channels — parked on C1.** The same-multiplex allocator checks returned no second decoder grant. A trial needs an app-owned path to attach a second service and acquire its own decoder and output. [DVB findings](docs/research/c1-hdmi-interface-map.md#dvb-attachment-candidates)
+1. **Verified on C1.** The native and browser prototypes displayed physical HDMI. The browser pair reached HDMI 4 and HDMI 1 in turn. [Device history](docs/research/c1-hdmi-evidence-ledger.md#research-history)
+2. **Next technical gate.** Identify a call available to our app that selects the secondary role on its physical HDMI 4 video child before the first scaler request. If a caller is found, verify moving HDMI 4 on `SUB0` with `MAIN` free. [C1 trial gate](docs/device-tests/current-plan.md#hdmi-4-on-the-secondary-scaler)
+3. **Then test overlap.** With that single-input control established, open HDMI 1 on `MAIN`. Require both pictures to advance and each pane to survive closure of the other. The available PS5/laptop pair tests HDMI 4 + HDMI 1. Independently live HDMI 1 + HDMI 2 remains a separate hardware milestone. [Other routes and reopening conditions](STATUS.md#c1-trial-readiness)
 
 ## Phase 2 evidence rules
 

@@ -8,6 +8,54 @@ preparation wording is not current authorization or a replay queue. Current
 permission/bounds live in the [current plan](current-plan.md); interpretation
 corrections and saved-input locations live in the [evidence ledger](../research/c1-hdmi-evidence-ledger.md).
 
+## Current scaler holder status
+
+**PS5 visible on HDMI 4, 2026-11-29.** The owner confirmed the PS5 picture
+after the ready cue, about 30 seconds into the watch. One read-only connection
+collected a baseline and 30 further pairs of output status and pipeline
+inventory at two-second intervals. From about 22 seconds to the end, 20
+consecutive pairs showed connected `MAIN` with source `HDMI` and app
+`com.webos.app.hdmi4`. In each inventory exactly one HDMI 4 AV connector
+held `MAIN_SCALER[0]` (capture-local ID 17). Its audio sibling held
+`MAIN_SOUND[0]` (16), and the HDMI 4 TV pipeline (18) held `HDMI_INPUT[3]`
+and `VHDMIRX[0]`. `SUB0` stayed disconnected. The owner's confirmation
+fell inside this 38-second sequence. The connection closed after 62 reads.
+No input switch occurred. This verifies the held scaler during visible PS5
+playback. Startup request order and simultaneous HDMI playback remain unknown.
+Private receipt `build/phase-2/c1-ps5-visible-scaler-20261129-001/summary.json`,
+SHA-256 `2856139386aeaa15596119803b86dc7048f355bc09ae7c0f34dc5e6d291aede6`.
+
+Earlier read-only checks on the same date explain why visual confirmation
+mattered. Each row describes a separate connection. All closed without an
+input switch. An app identity from one row cannot identify another run's
+anonymous requester.
+
+| Earlier observation | Private receipt and SHA-256 |
+|---|---|
+| Initial connection closed before the first query. No device state was observed. | `build/phase-2/c1-current-scaler-inventory-20261129-001/summary.json` · `95ab383ff116a871a965f4ef37f00caa63bce9740ee96ab411aa16477927b399` |
+| One inventory between two output reads found two HDMI 4 connectors among seven rows. The reader looked for plural `resources` and discarded the singular `resource` lists. The raw reply was unavailable. | `build/phase-2/c1-current-scaler-inventory-20261129-002/summary.json` · `436af04ca2e5c56bc63afed9d073a553024a2c41151509aa900a085bfc66d7a6` |
+| The corrected reader retained all nine lists. HDMI 4 held `VHDMIRX[0]` and its two connectors were empty. Another app held `MAIN_SCALER[0]` with a matching VDEC output context. Its literal app ID and URI were absent from this receipt. | `build/phase-2/c1-current-scaler-inventory-20261129-003/summary.json` · `d7aa468d0f0d9b653d22dd55fd7145f430b9171ad3ff0b24ca8b1ee98b424fd7` |
+| The literal HDMI 4 app ID appeared on the TV row and both connectors. All seven rows lacked a scaler or VDEC grant. Both output reads showed disconnected sinks, leaving no matched pipeline for a URI or state lookup. | `build/phase-2/c1-vdec-source-20261129-001/summary.json` · `35a1a488c45563e8d7b4b4c15fd776cc3d9d177ab64673c9fa3f7ffde567d0f8` |
+| At 6.13 seconds the watch matched `VDEC[0]`, the output app and the main scaler holder to `com.webos.app.screensaver`. Its declared input was HTTPS. HDMI 4 retained its receiver. Six reads, no state lookup. | `build/phase-2/c1-main-vdec-watch-20261129-001/summary.json` · `be9df55b93e3a67e1fd806be174ba396e1d675d273274a110563321f256a0def` |
+
+## Stock HDMI 4 switch and first scaler request
+
+2026-11-29 (Athens), OLED55C14LB, firmware 03.53.45. The owner confirmed
+selecting HDMI 4 after the ready cue. The 39-second read-only collector
+processed 6,970 log lines (1,355,237 bytes). It reported no overflow,
+partial line or stop error. The log handle, SFTP and SSH all closed.
+
+| Log lines | Same-capture finding |
+|---|---|
+| 817 → 850 → 851 | The proxy registration retained a 15-byte UID and a child ID. That child requested `MAIN_SCALER` and got a successful response before the port-4 switch. Its UID matched none of the three switch pipeline values. |
+| 3000, 3002, 3007 | All three switch rows named port 4. None qualified as a backend switch, and the collector retained no matching HDMI output descriptor. |
+| 3252 → 3294 | A different connection requested `MAIN_SCALER` after the switch and got a successful response. Its proxy registration was absent from the receipt. |
+
+HDMI 4's video child's first scaler request remains **unknown**. The capture
+contained no server request for `SUB_SCALER`. Private receipt
+`build/phase-2/c1-stock-hdmi4-20261128T221607.165Z/inventory.json`,
+SHA-256 `5d1c0169474bb47bea2ea0c6c6f4f6b7f387547520ce6236a77c0fbdbf623719`.
+
 ## Built-in tuner model identification
 
 2026-11-23 (Athens). One pinned read-only connection queried only the model

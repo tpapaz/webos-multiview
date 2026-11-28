@@ -1,11 +1,20 @@
 # Current status
 
-LG OLED55C14LB · firmware 03.53.45 · updated 2026-11-23.
+LG OLED55C14LB · firmware 03.53.45 · updated 2026-11-29.
 [Research history](docs/research/c1-hdmi-evidence-ledger.md#research-history) · [Roadmap](ROADMAP.md) · [Device procedure](docs/device-tests/current-plan.md)
 
-MultiView is the foreground app. It opens the selected sources and owns the
-panes where they advance independently. The Phase 2 hardware milestone is
-independent HDMI 1 + HDMI 2 playback. [Roadmap](ROADMAP.md#objective-and-position)
+**The app can show HDMI 4 and HDMI 1 individually.** The in-app pair trial
+showed a handoff. HDMI 4 froze while HDMI 1 played and resumed when HDMI 1
+closed. The only pair verified moving together in our app is two local clips.
+[HDMI pair](docs/device-tests/c1-journal.md#browser-hdmi-pair--40-second-retry) · [Local control](docs/device-tests/c1-journal.md#phase-1)
+
+**Next decision, offline.** Find an app-accessible call that applies the
+secondary video role to the physical HDMI 4 child before its first scaler
+request. The C1 firmware implements the role, but the reviewed app paths do
+not establish that ordering. If a caller is found, first verify moving HDMI 4
+on `SUB0` with `MAIN` free. Only then open HDMI 1 and check independent
+motion and cleanup. Another ordinary stock switch cannot test the app's
+selector. [Firmware finding](docs/research/c1-hdmi-interface-map.md#hdmi-4-control-and-selector) · [Trial gate](docs/device-tests/current-plan.md#hdmi-4-and-hdmi-1)
 
 ## C1 trial readiness
 
@@ -15,12 +24,22 @@ evidence that would justify reopening that route.
 | Route | Result and reopening condition |
 |---|---|
 | HDMI 1 + HDMI 2 | Native pair design paused before a two-input launch. Verify HDMI 2 can acquire its own receiver and select the secondary scaler before its first scaler request. [Parked design](docs/device-tests/archive/c1-dual-hdmi-design.md) |
-| HDMI 4 + HDMI 1 | Browser sources took turns. The offline ownership core preserves the registered parent, but the C1 port-1 reply cannot distinguish a fresh session from adoption. Identify an app-owned physical open that proves freshness and gives the app control of the video child. [Ownership finding](docs/research/c1-hdmi-interface-map.md#does-the-port-1-open-reply-establish-a-fresh-session) |
+| HDMI 4 + HDMI 1 | The app played both inputs in turn. For HDMI 4 on SUB and HDMI 1 on MAIN, identify an app-accessible caller that sets the physical port-4 video child's secondary role before its first request. For the reverse placement, the port-1 open still needs proof of fresh ownership. [HDMI 4 selector](docs/research/c1-hdmi-interface-map.md#hdmi-4-control-and-selector) · [HDMI 1 ownership](docs/research/c1-hdmi-interface-map.md#does-the-port-1-open-reply-establish-a-fresh-session) |
 | HDMI 4 + built-in tuner | The tuner replaced HDMI 4 in browser probe 0.1.5. Verify an app-owned secondary scaler at startup, or show that moving the first source to `SUB0` frees `MAIN` before the second starts. [Device result](docs/device-tests/c1-journal.md#hdmi-4-and-live-tuner-playback) · [Secondary allocation](docs/research/c1-hdmi-interface-map.md#tuner-secondary-allocation) |
 | Two built-in TV channels | The paired offline checks preserved the first allocation and yielded no second decoder grant. Identify an app-owned path that attaches the second service's demux to the tuned front end and acquires its own decoder and output. [DVB attachment checks](docs/research/c1-hdmi-interface-map.md#dvb-attachment-candidates) |
 | HDMI 4 + silent local clip | Native 0.1.13 passed its idle lifecycle check. The playback preflight found zero coverage for the four HDMI methods. This local-media control is deferred. [Device result](docs/device-tests/c1-journal.md#hdmi-4-and-silent-clip-playback-preflight) |
 
 ## Verified controls and artifacts
+
+- With the PS5 picture confirmed visible on HDMI 4, 20 consecutive samples
+  showed its video connector holding `MAIN_SCALER[0]`, its audio connector
+  holding `MAIN_SOUND[0]`, and HDMI 4 connected to `MAIN`. `SUB0` was idle.
+  [Visible PS5 receipt](docs/device-tests/c1-journal.md#current-scaler-holder-status)
+
+- HDMI 4's **first** scaler request remains unknown. Its stock switch trace
+  did not identify the requesting child. An independent watch matched the
+  screensaver to an HTTPS decoder while HDMI 4 retained its receiver.
+  [Switch receipt](docs/device-tests/c1-journal.md#stock-hdmi-4-switch-and-first-scaler-request) · [Decoder and holder receipts](docs/device-tests/c1-journal.md#current-scaler-holder-status)
 
 - Native **0.1.12** is the retained single-input control. It showed moving
   physical HDMI 4 with sound and restored normal viewing on exit. The same

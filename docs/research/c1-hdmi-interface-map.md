@@ -216,6 +216,42 @@ child registration and accepted owner, applied type, and first scaler request
 for that child. An accepted owner alone does not order the cached sink
 update against startup. [Ownership and ordering requirements](../device-tests/archive/c1-dual-hdmi-design.md#hdmi-2-first-scaler-request)
 
+### Which C1 logs can identify the HDMI 2 video child?
+
+**Verified in saved OLED55C14LB firmware 03.53.45.** The AV proxy has a
+registration log that can carry the element's first pipeline ID and the
+registered child ID in the same record. Its availability for a fresh HDMI 2
+open is **unknown**. The following addresses are ELF virtual addresses in the
+saved images. The identity and timing checks have different limits.
+
+| Stage | Firmware evidence and interpretation |
+|---|---|
+| Backend creation | In `libextinput-service.so.1.0.0` (`7e497c76c377`), `createService` logs `pipelineId = %s, pService = %p` after inserting the service under its key (`0x7b8b4–0x7b8f4`). An existing service takes a separate return with `service is alread exist` (`0x7b7de–0x7b82e`). The earlier `create service [MODE ...]` message precedes the lookup. Use the insertion message's pipeline ID and the backend port-2 switch. The ATSC logical open still has fresh and boot-adoption branches that return the same reply shape. [Logical open branches](#does-the-port-1-open-reply-establish-a-fresh-session) |
+| Video element open | `libelement-base.so.1.0.0` (`951ffed42164`) logs the element name and incoming context at `0x1a404` before checking sharing. The shared branch logs `(%s)%s is blocked by sharing` and returns at `0x1a53a–0x1a54a`. The other branch calls the plug-in at `0x1a55c`. In `video-sink.elf` (`61fcee10303e`), `VideoSink::_open` copies its first pipeline record and logs `pipeline ID %s` at `0x8c38–0x8c5a`. Matching that value to the incoming port-2 context witnesses the video plug-in open for that parent. |
+| Parent and child in one record | In `libav-proxy.so.1` (`bcbd9740e258`), each proxy creates its own `avc.proxy` logger. The builder's pipeline ID supplies both the logger UID and the proposed owner (`0x5824–0x5854`, `0x712e–0x7148`). On successful registration it logs `succeed registerPipeline. %s` with the resource client's connection ID (`0x7114–0x712c`, `0x7164–0x717e`). The Info formatter carries lower-case `uid`, `tid` and `msg`; the UID copy is capped at 39 bytes (`0x7d5a–0x7de2`, `0x7f5c–0x7f70`). Match the complete backend ID and confirm the child in the server registration, accepted owner reply and scaler request. An ambiguous prefix or a sibling audio proxy does not identify the video child. |
+| Role change | In `libav-connector.so.1` (`c7cffeb1437f`), the normal-window handler emits `current [%d:%s], new [%d:%s]` at `0x19b4e`, **before** the equality check at `0x19b78` and role write at `0x19bd8`. The same-role branch logs `already set sink type` at `0x19e4c`. Both use the same library-global logger whose UID the implementor constructor sets at `0x18f18` (all three resolve to `0x38274`). Overlapping connectors can overwrite this UID. The proxy's own private-command log at `0x6c68` also precedes dispatch. None of these sites emits a child-specific receipt of the role write. |
+| First scaler decision | The video prepare path reads the role at `0x12dd0` and `0x12df6`. Type 2 selects `MAIN_SCALER`, type 4 takes the `SUB_SCALER` branch. The output path separately checks for type 4 before writing `SUB0` (`0x13c46–0x13c6e`). With continuous coverage from registration, the server's first `ACQUIRE_REQUEST` for the identified child establishes which scaler it requested. A first `SUB_SCALER` would establish secondary scaler selection at preparation. The branch tests for type 2, so its resource name alone cannot timestamp a type-4 assignment. |
+
+**Saved-log search, 2026-11-28.** A workspace search for `avc.proxy` and
+`succeed registerPipeline` in the C1 evidence, including ignored files and
+UTF-16 text, found the firmware strings and collector code. It found no raw
+runtime registration row. The rotated-file reader projected each match to
+fields and looked for `SESSION_ID` on proxy registrations. Its saved
+`rotation-projection.json` (SHA-256 prefix `a9ad1107a8a1`) preserves
+connection equality within that file. Its sole registration hint has no
+parent UID. The following numbers are original log line numbers.
+
+| Same-capture comparison | Verified result |
+|---|---|
+| Port-2 switch 199/201 → output 360 | The switch pipeline matches the HDMI output context. |
+| Registration hint 3664 → request 719 | The connection IDs differ. The earlier `MAIN_SCALER` request matches response 782. |
+| Registration hint 3664 → request 3701 → response 3826 | All three carry the same child ID. The first retained scaler request for **this child** asks for `MAIN_SCALER` and its response reports success. The projection contains no accepted owner reply or proxy UID that ties this child to port 2. |
+
+HDMI 2's first scaler request and the order of its type-4 assignment remain
+**unknown**. Further replay of this projection cannot recover the dropped
+UID. A separate raw copy from the same capture would allow the parent check.
+[Capture receipt](../device-tests/c1-journal.md#stock-hdmi-2-switch--read-only-log-capture)
+
 ## HDMI 1 ownership and secondary placement
 
 ### Could a native helper prepare HDMI 1 for the browser?
@@ -792,6 +828,168 @@ establish group coverage. Runtime admission for direct calls remains
   covered UTP open therefore gives no evidenced early secondary type write.
 
 ### HDMI 4 secondary allocation
+
+#### Can the saved trace identify the requester at line 3252?
+
+**Unknown on OLED55C14LB, 03.53.45.** The [stock HDMI 4 receipt](../device-tests/c1-journal.md#stock-hdmi-4-switch-and-first-scaler-request)
+retained a capture-local alias for the requesting connection. Comparing
+every retained pipeline, connection, client session, owner, child, service
+and context field in that receipt gives exactly one other occurrence of
+that alias, the successful response at 3294. The nearby client hint at 3286
+has a different session alias. Allowing registrations on either side of
+the switch gives the same result.
+
+The pre-switch proxy at 817 provides a positive control. Its UID matches
+the connection requesting decoder resources at 827, and its child matches
+the scaler request at 850 and response at 851. Neither side joins to 3252.
+The port-4 rows at 3000 and 3002 share a pipeline alias, and 3007 carries
+another. The saved projection contains no backend-qualified switch,
+video-output context, or owner exchange connecting either alias to 3252.
+The receipt stores the full child ID only for the proxy it observed at 817.
+Aliases from other runs cannot recover the requester's original ID.
+
+**What could identify an already-registered child.** A same-run accepted
+`setOwnerPipeline` exchange containing the requester ID and the proven
+port-4 backend ID would establish their association. It may predate the
+switch if the evidence covers both IDs through the request and rules out
+unregister, reset and reassignment. In the saved HDMI 1 control, the
+output context matched the backend, but the scaler request (80) and output
+connect (96) had different Luna callers. The stock HDMI 2 capture shows
+the same caller distinction at 343 and 395. A common caller cannot be
+assumed. [HDMI 1 control](#where-does-the-hdmi-video-connector-get-its-owner)
+
+**Candidate independent of registration timing.** The C1 media-server
+`notifyPipelineStatusCommand` reads `connectionId`, `pipelineStatus` and
+`windowId` at `0x5eefa`, `0x5ef32` and `0x5ef66`
+(`media-server.elf`, SHA-256 prefix `1f3a45553139`). The allocator has a
+conditional playing-state log carrying the connection and window together
+(`libresource_mgr.so.1.0.0`, `241500b9b1ad`, `0x1148a–0x114ce`).
+The stock input app passes its window in `ExternalInputService.qml:61,90`
+and uses the returned pipeline to switch ports. Such a status record could
+corroborate an existing requester if that exact window were independently
+bound exclusively to HDMI 4 over the request interval. Whether this HDMI
+child emits that notification is unknown. The saved HDMI 4 receipt has
+neither a requester-to-window record nor the exclusive window binding.
+Even a valid attribution would establish only the first **retained** request
+if the child's earlier request history is missing.
+
+#### Can an existing HDMI video child be identified while it holds the scaler?
+
+**Verified in the saved C1 firmware, candidate during playback.** In
+`media-server.elf` (03.53.45, SHA-256 prefix `1f3a45553139`),
+`getActivePipelinesCommand` at `0x5304c` builds a row per resource
+connection. The exact row format is `resource: [{resource, index}]`.
+The PC-relative literals at `0x530ae` and `0x530aa` name the entry fields.
+The literal at `0x530ba` supplies the singular array key written at `0x531b6`.
+The row also includes
+connection type (`0x531ce`), window group (`0x53240`) and connection ID
+(`0x5325c`). The handler uses the same connection ID for the managed
+pipeline lookup (`0x533b4–0x533c6`) and the app-lifecycle lookup
+(`0x535cc–0x535d2`). Even when the managed lookup fails, execution reaches
+the lifecycle lookup. When that lookup succeeds, the row includes
+`currentAppId` (`0x535ea`). When it fails the handler still appends the row
+(`0x535d8`, `0x53616`). A holder can therefore appear without an app label.
+
+This gives a way to look up an already-registered video connector by the
+scaler it holds. A unique connector holding a scaler with an explicit
+HDMI 4 app ID, bracketed by matching HDMI 4 video-output status, would
+identify the current holder at app level. A generic app label, a shared
+window group, or the only occupied scaler cannot by itself identify the
+jack. These fields describe current allocation. Recovering startup order
+still requires a history for that same child. The older switch receipt
+retained only a capture-local alias for line 3252.
+[Holder checks](../device-tests/c1-journal.md#current-scaler-holder-status)
+
+#### Which app and source supplied the decoded MAIN picture?
+
+**Verified immediate source, unknown app name and upstream origin.** In
+the corrected C1 holder receipt (`c1-current-scaler-inventory-20261129-003`,
+SHA-256 prefix `d7aa468d0f0d`), connector 7 held `MAIN_SCALER[0]`.
+Its current app alias 1 matched both the `MAIN` output app and the media
+pipeline's app ID. In both output reads the context matched media pipeline
+2, and the source was `VDEC[2]`. That pipeline held `VDEC[2]`,
+`VDEC[3]` and HEVC decoder resources. The HDMI 4 TV pipeline (5) had a
+distinct app alias (6) and held `HDMI_INPUT[3]` and `VHDMIRX[0]`.
+
+The reader (`read.cjs:47–54,66–77` beside the receipt) assigned aliases
+in memory and saved unlisted app names as `other`. Only the reader and
+summary survive in the run directory. Neither preserves the literal app
+ID or the decoder input. There is no saved association between pipeline 5
+and pipeline 2. Receiver allocation and decoder activity establish
+coexistence. Determining the picture's origin would require a same-session
+record identifying what fed pipeline 2. The earlier switch trace uses its
+own aliases. [Device receipt](../device-tests/c1-journal.md#current-scaler-holder-status)
+
+#### Which read-only fields identify the app and the decoder input?
+
+**Verified on the saved C1 03.53.45 binary.** The existing
+`com.webos.media/getActivePipelines` read can answer both questions when
+the managed media row supplies a meaningful input locator. In
+`media-server.elf` (SHA-256 prefix `1f3a45553139`), the handler looks up
+the managed row by connection ID at `0x533c6`, then copies `uri` at
+`0x5343e–0x5345e` and `appId` at `0x53552–0x53572`. Its conversion helper
+calls `JValue::asString` at `0x60c4c`. The separate per-connection lifecycle
+lookup emits the literal `currentAppId` when available (`0x535d2–0x535ec`).
+Match the scaler holder's `currentAppId` to the output app and the managed
+row's `appId`. Use the managed row whose full `id` equals the connected
+`MAIN` output's `context` and whose VDEC resource matches its source index.
+Read the URI on **that** row. The earlier receipt already verified the ID
+and app matches, but its reader omitted the URI and replaced the app name.
+
+**Verified query, candidate additional source detail.** The saved bus map
+lists `com.webos.media/getPipelineState` (`compat.api.json:887`). The C1
+handler reads a string `mediaId` and calls the pipeline manager at
+`0x52db6–0x52e04`. On success it wraps the state and replies at
+`0x52e1c–0x52e28`. The wrapper writes `returnValue`, `mediaId` and string
+`data` at `0x2ba9a`, `0x2bb3e` and `0x2bb72`. A caller can use the full
+managed media ID from the same observation, verify the echoed ID, then
+parse the state text as JSON. The pinned OSE source tracks the load URI
+in `args[0]` on one serialization path and an updated URI in `setUri.uri`.
+Those nested fields and caller access for this method remain unverified on
+this TV. [Pipeline source at the pinned revision](https://github.com/webosose/umediaserver/blob/af89f8ac3355027a90d7b299a78fb6fab9b6ffca/src/pipeline/Pipeline.cpp#L295-L325)
+
+**Interpretation.** A file or network locator identifies the pipeline's
+declared input. A port-specific HDMI locator identifies the requested jack.
+Neither getter was shown to trace the actual frames back to a physical
+receiver. In the tested C1 local-clip control, `BUFFERSTREAM` and provider
+`Chrome` accompanied bytes the app read from a packaged H.264 file and
+submitted via `Feed`. An empty or opaque locator leaves the producer
+unknown unless another same-session record links it to that decoder.
+[Feed control](../../native/phase1/smp-session.h) · [Playback result](c1-smp-ndl-resource-path.md)
+
+#### HDMI 4 control and selector
+
+**Can our working HDMI 4 path start on the secondary scaler?** No
+app-accessible selector has been verified on C1 03.53.45. The browser pair
+already played both inputs in turn. The visible PS5 watch identified the
+stock HDMI 4 holder during playback. The two observations leave the cause
+of the browser handoff open.
+[App pair](../device-tests/c1-journal.md#browser-hdmi-pair--40-second-retry) · [Stock holder](../device-tests/c1-journal.md#current-scaler-holder-status)
+
+The saved connector distinguishes the render-ready descriptor from the
+role used to build a scaler request. In `libav-connector.so.1`
+(`c7cffeb1437f`), the constructor stores type 2 at offset `+0x3c`
+(`0x12092–0x12094`). The video render-ready branch passes connection
+information to a string field at `+0x4c` (`0x1a9c6`, `0x1218c–0x12192`).
+Preparing the request reads `+0x3c` (`0x12dd0`, `0x12df6`). Type 2
+selects `MAIN_SCALER` and type 4 selects `SUB_SCALER`. The normal-window
+role-change path writes the role at `0x19bd8`. Changing a render descriptor
+or choosing a different port supplies no demonstrated write to that field
+before preparation. The ordinary backend switch loads and plays in one
+call. A cached owner command has no completion barrier before preparation.
+[Setup and ordering](#could-a-native-helper-prepare-hdmi-1-for-the-browser)
+
+- In the external-input service library (`7e497c76c377`), the watcher
+  stores the window type at `+0x60` (`0x99696–0x996a4`). Its
+  `InitialWindow` branch compares that string and dispatches `setWindowId`
+  (`0x99420–0x9948a`). The value sent to the video sink is a window ID.
+  This branch supplies no secondary role to the scaler decision.
+- In the connector library, `changeSink` first looks for a UTP node
+  (`0x1a424–0x1a432`). If present it updates that node and returns
+  (`0x1a464–0x1a466`). The normal-window video-role handler is on the
+  other branch (`0x1a4f8–0x1a516`). A parent's change therefore cannot
+  be counted as an update to the physical HDMI video child without a
+  forwarding path between the two.
 
 The verified HDMI 4 control opens `NormalWindow` and sends port 4 with the
 returned ID. The common HDMI backend switch parses only `pipelineId`,

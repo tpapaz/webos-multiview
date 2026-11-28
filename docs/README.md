@@ -22,7 +22,14 @@ Before preparing an experiment, read the [device plan](device-tests/current-plan
 | Browser probes | [Single HDMI preview](../apps/phase2-hdmi-preview/preview.js) and [HDMI pair and tuner probe](../apps/phase2-hdmi-pair/pair.js). [Packaging and tests](build.md#browser-hdmi-preview) |
 | Native research probes | [HDMI 1 ownership core](../native/phase2-media-registration/ownership.cpp) and [HDMI 4 plus silent clip probe](../native/phase2-hdmi-clip/main.cpp). [Ownership build](build.md#hdmi-1-ownership-probe-core) · [Clip build](build.md#hdmi-4-and-silent-clip-probe) |
 | Host tools | `scripts/physical-candidate-*` and `scripts/run-physical-candidate.cjs` own the report, evidence checks and runner. [Bounded monitor](../scripts/monitor-stock-hdmi1.cjs) · [Receiver decoder](../scripts/hdmi-receiver-decoder.cjs) · [Host checks](build.md#offline-host-checks) |
+| HDMI scaler evidence | The [HDMI 4 collector and offline replay](../scripts/collect-stock-hdmi4.cjs) identify the first retained request for a matched child. The [first-request checker](../scripts/hdmi2-scaler-evidence.cjs) additionally requires a fresh open, ownership and continuous coverage. It supports ports 2 and 4. Run `npm run test:hdmi-evidence` for both paths and the receiver checks. |
 | Passive and local-media controls | `native/probe`, `native/phase1*`, `apps/probe-ui` and `apps/phase1-browser` contain controls and shared assets. [Local playback evidence](research/c1-smp-ndl-resource-path.md) |
+
+For the current pair, follow the [app's observed handoff](device-tests/c1-journal.md#browser-hdmi-pair--40-second-retry),
+the [stock PS5 scaler measurement](device-tests/c1-journal.md#current-scaler-holder-status)
+and the [missing app-side selector](research/c1-hdmi-interface-map.md#hdmi-4-control-and-selector).
+The [device plan](device-tests/current-plan.md#hdmi-4-on-the-secondary-scaler)
+states what evidence would justify another trial.
 
 ## Keeping the record current
 

@@ -4,6 +4,15 @@
 
 ## Offline host checks
 
+`npm run test:hdmi-evidence` runs the HDMI 1 receiver monitor, receiver
+decoder, HDMI 4 switch replay and fresh-session scaler checker. The HDMI 4
+collector accepts raw log lines on stdin with `--replay`. Its
+`first_retained_request` identifies the earliest matched scaler request in
+that stream. The separate checker needs a fresh open, accepted ownership
+and continuous request coverage to establish the first request of a session.
+The synthetic HDMI 4 fixture exercises both. The real stock switch still
+has an unidentified requester. [Replay fixture](../tests/host/collect-stock-hdmi4.test.cjs) · [Stock receipt](device-tests/c1-journal.md#stock-hdmi-4-switch-and-first-scaler-request)
+
 The [offline receiver decoder](research/c1-receiver-decoder.md#offline-receiver-decoder) runs with stock Node.js. It reads one capture of HDMI backend, TVRM and media-server JSONL events from standard input, with optional ordered TVRM slot diagnostics. Its host acceptance tests run in `npm test` or separately with `node --test tests/host/hdmi-receiver-decoder.test.cjs`.
 
 The [stock HDMI 1 replay tests](research/c1-receiver-decoder.md#stock-hdmi-1-filter-replay) also run the saved monitor’s AWK selector against synthetic input. On Windows they use the AWK executable bundled with Git for Windows.
@@ -19,7 +28,7 @@ npm run test:controls
 ~~~
 
 The default suite exercises the current prototype, both browser probes, the
-silent-clip runner and the receiver decoder with simulated transports. The
+silent-clip runner and the HDMI evidence suite with simulated transports. The
 optional controls cover the retained passive and local-media code.
 
 <details>
@@ -70,6 +79,14 @@ passed all five CTest cases across the repository root and the
 the six collector suites and their plan commands, the 0.1.12 and dispatch
 native checks, the ABI version and report schema tests, and the 0.1.12
 package hash checks.
+
+On 2026-11-29, `npm test`, `npm run test:controls` and `npm run lint`
+passed on Windows. A fresh repository-root Release build in Ubuntu WSL
+passed four CTest cases (ownership lifetime, inventory, progress watch and
+veto error). SHA-256 checks matched all seven November 29 scaler receipts
+and the retained native 0.1.12/0.1.13, browser preview 0.1.0 and browser
+pair 0.1.2/0.1.5 IPKs to the earlier records. The browser pair 0.1.5 digest
+is in `build/phase-2/c1-tuner-placement-20261123-001/tuner-install.json`.
 
 ## Browser HDMI preview
 

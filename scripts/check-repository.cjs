@@ -1,10 +1,11 @@
 // Offline consistency check for the consolidated source tree and Markdown links.
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
-const root=path.resolve(__dirname,'..');
-const walk=dir=>fs.readdirSync(path.join(root,dir),{withFileTypes:true}).flatMap(e=>e.isDirectory()?walk(dir+'/'+e.name):e.isFile()?[dir+'/'+e.name]:[]);
+const {root, filesUnder} = require('./repository-files.cjs');
 const slug=s=>s.toLowerCase().replace(/`/g,'').replace(/\[([^\]]+)\]\([^)]+\)/g,'$1').replace(/<[^>]+>/g,'').replace(/[^\p{L}\p{N}\p{M}_\- ]/gu,'').replace(/ /g,'-');
 const prose=text=>{let fence=false;return text.split(/\r?\n/).map(line=>{if(/^\s*(```|~~~)/.test(line)){fence=!fence;return '';}return fence?'':line;}).join('\n');};
-const markdown=['AGENTS.md','README.md','STATUS.md','ROADMAP.md',...walk('docs'),...walk('native')].filter(f=>f.endsWith('.md'));
+const sourceFiles = ['apps','docs','native','schemas','scripts','tests'].flatMap(filesUnder);
+const rootFiles = fs.readdirSync(root, {withFileTypes:true}).filter(entry=>entry.isFile()).map(entry=>entry.name);
+const markdown = [...rootFiles,...sourceFiles].filter(file=>file.endsWith('.md'));
 let links=0,imports=0,includes=0;
 for(const file of markdown){
  const body=prose(fs.readFileSync(path.join(root,file),'utf8'));
@@ -18,7 +19,7 @@ for(const file of markdown){
   }
  }
 }
-for(const file of [...walk('scripts'),...walk('tests')].filter(f=>f.endsWith('.cjs'))){
+for(const file of sourceFiles.filter(f=>f.endsWith('.cjs'))){
  const body=fs.readFileSync(path.join(root,file),'utf8');
  for(const m of body.matchAll(/\brequire\(['"](\.[^'"]+)['"]\)/g)){
   // This lazy device-only adapter is kept with the private native control.
@@ -29,7 +30,7 @@ for(const file of [...walk('scripts'),...walk('tests')].filter(f=>f.endsWith('.c
   assert([target,target+'.cjs',target+'.js',target+'.json',path.join(target,'index.js')].some(f=>fs.existsSync(f)),file+': missing module '+m[1]);imports++;
  }
 }
-for(const file of [...walk('native'),...walk('tests/host')].filter(f=>/\.(cpp|h|c)$/.test(f))){
+for(const file of sourceFiles.filter(f=>/\.(cpp|h|c)$/.test(f))){
  const body=fs.readFileSync(path.join(root,file),'utf8');
  for(const m of body.matchAll(/^\s*#include\s+"(\.[^"]+)"/gm)){
   assert(fs.existsSync(path.resolve(root,path.dirname(file),m[1])),file+': missing include '+m[1]);includes++;

@@ -105,3 +105,46 @@ acceptance; independent allocation additionally needs fresh ownership/grant
 evidence. Full physical release, reverse release order, audio ownership, sustained
 stability and broad-model compatibility remain separate unknowns. Do not add
 reacquisition, reverse-order repetition or endurance to this smallest attempt.
+
+## Fresh HDMI 2 capture requirements
+
+**Review only, C1 03.53.45.** A manual stock switch could characterize one
+HDMI 2 startup. Observing two overlapping receiver grants requires a
+producer that keeps HDMI 1 live while it opens HDMI 2. The native pair
+design is parked. An ordinary input switch can release or reuse the first
+session. [Pair design](#required-before-a-runnable-proposal)
+
+Before another device window, verify the following distinctions in offline
+replay and identify an existing C1 evidence source for each required field.
+
+1. **Receiver.** Arm before either relevant open or reconnect. Retain the
+   backend port switch and the TV resource manager's request and reply in
+   the same capture, including full pipeline IDs, endpoints, tokens and
+   returned type-19 index. Also retain media registration and the server's
+   indexed `acquireComplete` callback. That callback alone identifies a
+   connection. Attributing it to a jack needs a proven pipeline-to-connection
+   link through the same slot lifetime. Conditional TVRM logs can omit that
+   link and slot resets can be silent. [Receiver decoder](../../research/c1-receiver-decoder.md#offline-receiver-decoder)
+2. **First scaler.** Establish fresh logical and element opens, the port-2
+   binding, its video child's registration and accepted owner. Retain every
+   scaler request for that child from registration onward, including the
+   first `ACQUIRE_REQUEST`. Record when the child actually applies the
+   secondary role if claiming selection before acquisition. A `setSink`
+   acknowledgment or later `SUB0` output alone cannot establish that order.
+   For offline replay, look for the backend service insertion, the video
+   plug-in's first pipeline ID and the per-proxy registration message. Read
+   lower-case `uid` on that message and verify its full value against the
+   port-2 backend. Use its child ID to find the server registration, owner
+   reply and first request. The normal-window role-change log precedes the
+   write and uses a shared logger. A live source proving the logical open's
+   freshness and the same child's applied role is still unresolved.
+   [C1 log fields and call order](../../research/c1-hdmi-interface-map.md#which-c1-logs-can-identify-the-hdmi-2-video-child) ·
+   [First-request evidence fields](#hdmi-2-first-scaler-request)
+3. **Overlap and completeness.** Cover both sessions through release,
+   disconnect, preemption and teardown within the trial bounds. Preserve the
+   order of causally linked events across sources. A cap, rotation gap or
+   ambiguous identity makes the affected finding unknown. Record visible
+   independent motion and isolated close separately. The old HDMI 1 monitor
+   exports receiver completions only. Repeating its 46-second window or
+   extending the previous HDMI 2 window cannot supply these joins.
+   [HDMI 1 receipt](../c1-journal.md#stock-hdmi-1-receiver-grant-window) · [HDMI 2 receipt](../c1-journal.md#stock-hdmi-2-switch--read-only-log-capture)
