@@ -240,6 +240,39 @@ does not supply LG's proprietary HDMI ownership/recovery contract. LG's newer
 requires webOS TV 26 Re:New or later, outside the recorded C1 webOS 6.5.3 runtime.
 None of these sources establishes independently live HDMI 1 + HDMI 2 on C1.
 
+## GitHub and Reddit follow-up, 2026-11-28
+
+- **Verified in source, single input.** Current Glasshouse uses one `pvVideo`
+  element and replaces its source when the selected input changes. The fork
+  linked from r/webos places the element in its tile before starting playback.
+  Its maintainer reports a working preview on OLED55CX, firmware 04.64.00.
+  The change addresses a blank tile after moving the element. Receiver and
+  scaler allocation are outside the change. The C1 pair probe already placed
+  both elements in fixed panes and observed the inputs taking turns.
+  [Current caller](https://github.com/rorygallagher2024/glasshouse/blob/7a4775fcb52953119754bd2b66cca406003ec2b7/server/assets/home.html#L3374-L3410) · [r/webos thread](https://www.reddit.com/r/webos/comments/1xow13s/glass_house_with_hearth_themes_support/) · [Fork change](https://github.com/quzopl/glasshouse/commit/edae3199ebfdabddb25797fb31ee93a671b9f346) · [CX test report](https://github.com/quzopl/glasshouse/blob/edcfbfc0a8fdc2dfc119d287c9e6e9c008660670/README.md#L149-L153) · [C1 pair result](../device-tests/c1-journal.md#browser-hdmi-pair--40-second-retry)
+- **Candidate comparison, stock C2.** A C2 owner reports showing an Apple TV
+  and PC together in Dual PC Monitor. An OLED42C2AUA owner reports gaining
+  the mode after upgrading from webOS 22 to 23. LG confirms the C2 platform
+  upgrade and documents Dual PC Monitor for supported webOS 23 models. LG
+  identifies the C2 family as O22 and our OLED55C14LB as O20. A C2 stock
+  launch trace could show what changes when enabling dual HDMI on one model.
+  C1 receiver capacity and the C1 caller contract remain unknown.
+  [r/webos model discussion](https://www.reddit.com/r/webos/comments/1aeafyf/multiviewdual_pc_which_models_of_lg_tvs/) · [C2 owner reports](https://www.reddit.com/r/LGOLED/comments/1bp597t/lg_c2_044090_multi_view_enhancement_dual_pc/) · [LG upgrade](https://www.lg.com/it/supporto/supporto-prodotto/risoluzione-anomalie/help-library/cs-CT52001071-20153720858738/) · [LG Dual PC Monitor](https://www.lg.com/it/supporto/guide-soluzioni/tv/webos-23/) · [LG C2 service manual, Multi View support table](https://research.encompass.com/ZEN/sm/OLED65C2AUA.pdf) · [LG C1 specifications](https://www.lg.com/gr/products/MD07523740.page)
+- **Verified in source, media updates.** The November `webosbrew/samples`
+  change fixes NDL DirectMedia coordinates for decoded clips. PLX Native's
+  open URI-mode issue concerns binding a video plane for a media URL.
+  HomeBack, lg-iptv and Hyperion's default-branch heads still match the
+  pinned snapshots above. The arbitrary-source PiP request is still open.
+  The reviewed updates supply no physical HDMI acquisition path.
+  [NDL change](https://github.com/webosbrew/samples/pull/2) · [PLX Native issue](https://github.com/plxnative/plx-native/issues/1064) · [PiP request](https://github.com/webosbrew/apps-repo/issues/87)
+
+The public C1 kernel archive adds per-port receiver declarations. The next
+hardware question is whether two of those receivers can feed separately owned
+display paths. A useful stock C2 or G4 comparison would follow both inputs
+from receiver allocation through the first scaler request for each connector.
+The C1 reopening condition still requires that evidence for an app-owned
+HDMI 2 path on 03.53.45. [C1 archive findings](c1-hdmi-interface-map.md#what-does-lgs-public-o20-archive-show) · [Parked HDMI 1 + HDMI 2 design](../device-tests/archive/c1-dual-hdmi-design.md#required-before-a-runnable-proposal)
+
 ## Physical-input research gaps
 
 | C1 capability | Status | Evidence needed |
@@ -249,7 +282,7 @@ None of these sources establishes independently live HDMI 1 + HDMI 2 on C1.
 | Capture of active HDMI | **Unknown** | An authorized output-capture test with unprotected input would address only the selected output. Forced capture and `/dev/mem` are **unsafe to test**. |
 | HDMI plus tuner or app | **Unknown** | Verify each source stays live on the exact firmware, including foreground policy, input focus and cleanup. |
 | Decoder, scaler and plane counts, 4K120/HDR/VRR, audio focus | **Unknown** | Allocation and teardown evidence for each claimed combination. |
-| Built-in Multi View on C1 | **Undocumented for C1** | LG's feature list excludes the 2021 webOS 6 generation. Exact firmware component availability remains unknown. [Stock feature and model evidence](#stock-lg-multi-view-and-physical-hdmi) |
+| Built-in Multi View on C1 | **Unsupported as a stock feature** | LG's feature list excludes the 2021 webOS 6 generation. An app-owned route remains unknown. [Stock feature and model evidence](#stock-lg-multi-view-and-physical-hdmi) |
 
 Seek C1-specific documentation for input ownership and video resource policy.
 Use observed interfaces and bounded probes. [C1 playback evidence](../device-tests/c1-journal.md#phase-1)

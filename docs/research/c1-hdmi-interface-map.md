@@ -35,6 +35,27 @@ sources moving together or one session releasing its resources while the
 other keeps playing.
 [Dual-input design under review](../device-tests/archive/c1-dual-hdmi-design.md#review-only-dual-source-experiment)
 
+### What does LG's public O20 archive show?
+
+**Verified offline, 2026-11-28.** LG lists `webOS 6.0 ON 1.0` release
+`510316` for both OLED55C14LB and OLED65C17LB. The latter had led to the
+archive through a public research report. The downloaded part 2 contains
+`soc/o20n_mt7921.tgz`. The declarations below are in
+`o20n_mt7921/linux-rockhopper_build_o20/kernel-source/drivers/lg_kdriver/`.
+[LG model archive](https://opensource.lge.com/product/list?keyword=OLED55C14LB&schType=1) · [Public archive lead](https://github.com/RodriguezCF/LG-C1-kernel/blob/7057f2e8a0683e931c488826aeb23e3bdcb2151e/README.md#L517-L554)
+
+| Archive file | What it shows |
+|---|---|
+| `chip/o20/hdmi20/hdmi21_cfg_o20.h:79–166,180–189` | Separate O20B0 receiver register blocks and per-port interrupts. Chip-level port indices require a separate mapping to retail jacks. |
+| `core/hdmi20/v4l2_hdmi20/v4l2_hdmi20.h:54–93` | The timing record takes a port argument. Per-port timing can describe a signal while ownership and pixel delivery remain unknown. |
+
+The reviewed core and O20 receiver paths supply headers but omit the HDMI
+routing implementation. The archive does not show whether HDMI 1 and HDMI 2
+can simultaneously feed independent display paths. The relationship between
+the archive build and the installed 03.53.45 firmware was not established.
+Both archives are in ignored `build/oss-c1-public-20261128/`. The outer SHA-256
+is `beb8d0534c1c5967faf64388f5f5bf13bca66245beadc962e3ab392bec3d3615`.
+
 ### What can a passive trace attribute to an HDMI port?
 
 **C1 03.53.45, offline replay.** The saved service records can identify which port connected to a display output. They do not establish which port held or lost a video receiver during the browser pair handoff. The actual [HDMI 4 → HDMI 1 → HDMI 4 trial](../device-tests/c1-journal.md#browser-hdmi-pair--40-second-retry) recorded page events. The service records below come from separate runs. Sequence numbers refer only to the named run.
