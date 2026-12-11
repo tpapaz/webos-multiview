@@ -16,21 +16,18 @@ evidence needed to reopen each parked trial.
 
 ### HDMI 4 on the secondary scaler
 
-**Parked after the [C1 client and manager replay](../research/c1-hdmi-interface-map.md#can-the-c1-media-client-prime-the-hdmi-4-parent).**
-Skip another default switch, registration-only attach or idle client
-`setSink`. For a managed preload, first establish offline that its ID
-can own a fresh physical HDMI 4 session and receive the selector in time.
-Reopen with an app-permitted caller that reaches MultiView's own fresh
-port-4 video child after initialization and before its first preparation.
-For cached delivery, require a dedicated HDMI 4 parent and evidence that
-the role arrives before preparation. The cache outlived child detachment
-in the replay. Keep HDMI 1 outside that group. A false sink reply can
-accompany a cache write, and a successful owner reply can accompany failed
-delivery. Neither reply alone justifies retrying.
+**Parked.** The [actual C1 setter](../research/c1-hdmi-interface-map.md#does-the-managed-pipeline-forward-setsink-to-the-hdmi-video-child)
+closed managed preload as a way to deliver the secondary command to the
+HDMI child. Skip changes to preload timing, retries of the same setter,
+registration-only attach and default input switches. Reopen with a
+different app-permitted caller that reaches the physical video child
+after initialization and before it prepares its first request.
+If another caller uses the [resource owner's cache](../research/c1-hdmi-interface-map.md#registered-parent-and-cached-secondary-command),
+keep HDMI 1 outside that group. The cache outlived child detachment.
 
 The first useful trial would run HDMI 4 alone. Match the physical session
 to its video child and retain its first request, quantity and grant indices.
-The C1 replay predicts `SUB_SCALER` quantity 3 with no `MAIN_SCALER`.
+Require `SUB_SCALER` quantity 3 first with no `MAIN_SCALER`.
 Verify a moving PS5 picture on `SUB0`, `MAIN` free and normal restoration
 on exit. Only then would adding HDMI 1 test overlap.
 

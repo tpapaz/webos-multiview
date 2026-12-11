@@ -8,6 +8,22 @@ preparation wording is not current authorization or a replay queue. Current
 permission/bounds live in the [current plan](current-plan.md); interpretation
 corrections and saved-input locations live in the [evidence ledger](../research/c1-hdmi-evidence-ledger.md).
 
+## C1 pipeline setter library
+
+**2026-12-12, OLED55C14LB, 03.53.45 reference firmware.** One pinned
+read-only SFTP session opened only `/usr/lib/libums_pipeline.so.1`,
+which resolved to `/usr/lib/libums_pipeline.so.1.0.0`. The 316,820-byte
+ARM32 file matched the requested SONAME and the transfer digest. Metadata
+remained stable. The file, subsystem and connection closed normally in
+1.77 seconds. No app, playback or input command was sent.
+
+Private directory `build/phase-2/c1-hdmi4-pipeline-setter-20261212-001/evidence/`.
+The SHA-256 of `libums_pipeline.so.1` is
+`c6caece1286cb61d06e7472e0f70e07f2787d31cc689aa4667dd4512d28da44f`.
+The SHA-256 of `inventory.json` is
+`68b4badb9f1446a411190a4381fc4bd8f6691b77e7574ba61e614d4d7b9cde8f`.
+[Offline pipeline setter result](../research/c1-hdmi-interface-map.md#does-the-managed-pipeline-forward-setsink-to-the-hdmi-video-child)
+
 ## C1 media client and pipeline manager
 
 **2026-12-12, OLED55C14LB, 03.53.45 reference firmware.** One pinned

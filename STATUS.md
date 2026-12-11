@@ -15,19 +15,18 @@ the same inventory. Actual overlapping grants and two moving HDMI pictures
 remain **unknown**. [Live capacity read](docs/device-tests/c1-journal.md#hdmi-receiver-capacity) ·
 [Offline comparison and decoder correction](docs/research/c1-hdmi-interface-map.md#two-hdmi-receivers-in-the-c1-allocator)
 
-**Verified offline.** The [playback frontend](docs/research/c1-hdmi-interface-map.md#hdmi-4-startup-replay)
-resolved HDMI 4. In a separate [C1 client and manager replay](docs/research/c1-hdmi-interface-map.md#can-the-c1-media-client-prime-the-hdmi-4-parent),
-the idle client's `setSink` returned success but queued the command locally.
-The child of the registered parent requested `MAIN_SCALER`. A load or
-preload reply directed the queued command to the managed pipeline's ID.
-Only the control that supplied the command to the server for the right
-parent and delivered it early got `SUB_SCALER` × 3 first and formatted `SUB0`.
+**Managed preload route closed offline.** The [C1 pipeline setter](docs/research/c1-hdmi-interface-map.md#does-the-managed-pipeline-forward-setsink-to-the-hdmi-video-child)
+returns true and saves the command for its own player. Even with the
+managed ID supplied to a fresh video sink and ownership accepted, the
+server sent no command to the video child. Its first request was
+`MAIN_SCALER` × 1 in all five offline cases. The previous SUB result
+relied on a simulated false return.
 
-**Keep the TV trial parked.** A useful new lead must connect an
-app-permitted selector to the same fresh HDMI 4 video child before it
-prepares its first request. For preload, establish that the managed
-pipeline can own that physical input. Keep HDMI 1 outside the HDMI 4
-parent's group. [Trial gate](docs/device-tests/current-plan.md#hdmi-4-and-hdmi-1)
+**Keep the TV trial parked.** The [frontend resolved HDMI 4](docs/research/c1-hdmi-interface-map.md#hdmi-4-startup-replay)
+in a separate guest. Reopen with evidence of a different app-permitted
+caller that applies the secondary role to the physical HDMI 4 video
+child before it prepares its first request.
+[Trial gate](docs/device-tests/current-plan.md#hdmi-4-and-hdmi-1)
 
 ## C1 trial readiness
 
