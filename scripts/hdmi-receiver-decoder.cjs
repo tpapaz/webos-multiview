@@ -4,6 +4,8 @@ const {isDeepStrictEqual} = require('node:util');
 const hdmi = 'com.webos.service.extinputs.hdmi';
 const tvrm = 'com.webos.service.tvrm';
 const media = 'com.webos.media';
+// C1 requestResource serializes pipeline types. Internal TVRM kind 19 maps to 15.
+const videoReceiverType = 15;
 const maxBytes = 4 * 1024 * 1024;
 const stockMaxBytes = 3 * 1024 * 1024;
 const stockLineBytes = 32768;
@@ -82,11 +84,15 @@ function resourceEvent(call) {
     const entries = reply.resources.data;
     if (!Array.isArray(entries) || !entries.every(e => Number.isInteger(e?.type)))
         return {kind: 'unknown', reason: 'invalid_resource_list'};
-    const receivers = entries.filter(e => e.type === 19); // TVRM VHDMIRX
+    if (entries.some(e => e.name !== undefined && (e.name === 'VHDMIRX') !== (e.type === videoReceiverType)))
+        return {kind: 'unknown', reason: 'invalid_resource_list'};
+    const receivers = entries.filter(e => e.type === videoReceiverType);
     if (!receivers.length) return {kind: 'no_receiver_in_reply'};
     if (receivers.length !== 1 || !Number.isInteger(receivers[0].port) ||
         receivers[0].port < 0 || receivers[0].port > 7) return {kind: 'unknown', reason: 'ambiguous_receiver'};
-    return {kind: 'receiver_assigned', receiverIndex: receivers[0].port};
+    // A successful assignment can displace an earlier one. Keep the allocator's conflict code.
+    const conflictResult = Number.isSafeInteger(reply.conflictResult) ? reply.conflictResult : null;
+    return {kind: 'receiver_assigned', receiverIndex: receivers[0].port, conflictResult};
 }
 
 function tvrmEvents(calls) {

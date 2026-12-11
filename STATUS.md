@@ -1,6 +1,6 @@
 # Current status
 
-LG OLED55C14LB · firmware 03.53.45 · updated 2026-11-29.
+LG OLED55C14LB · firmware 03.53.45 · updated 2026-12-12.
 [Research history](docs/research/c1-hdmi-evidence-ledger.md#research-history) · [Roadmap](ROADMAP.md) · [Device procedure](docs/device-tests/current-plan.md)
 
 **The app can show HDMI 4 and HDMI 1 individually.** The in-app pair trial
@@ -8,13 +8,24 @@ showed a handoff. HDMI 4 froze while HDMI 1 played and resumed when HDMI 1
 closed. The only pair verified moving together in our app is two local clips.
 [HDMI pair](docs/device-tests/c1-journal.md#browser-hdmi-pair--40-second-retry) · [Local control](docs/device-tests/c1-journal.md#phase-1)
 
-**Next decision, offline.** Find an app-accessible call that applies the
-secondary video role to the physical HDMI 4 child before its first scaler
-request. The C1 firmware implements the role, but the reviewed app paths do
-not establish that ordering. If a caller is found, first verify moving HDMI 4
-on `SUB0` with `MAIN` free. Only then open HDMI 1 and check independent
-motion and cleanup. Another ordinary stock switch cannot test the app's
-selector. [Firmware finding](docs/research/c1-hdmi-interface-map.md#hdmi-4-control-and-selector) · [Trial gate](docs/device-tests/current-plan.md#hdmi-4-and-hdmi-1)
+**Verified on C1.** The external-input provider reported four HDMI inputs
+and two video receivers for both HDMI 4 and HDMI 1. Replaying those counts
+offline kept both receiver assignments in either order. The counts describe
+the same inventory. Actual overlapping grants and two moving HDMI pictures
+remain **unknown**. [Live capacity read](docs/device-tests/c1-journal.md#hdmi-receiver-capacity) ·
+[Offline comparison and decoder correction](docs/research/c1-hdmi-interface-map.md#two-hdmi-receivers-in-the-c1-allocator)
+
+**Verified offline.** The C1 watcher selected HDMI 4 with a playback
+frontend. In a separate replay, delivering the secondary role to the
+initialized video child before preparation changed its first request from
+one `MAIN_SCALER` unit to three `SUB_SCALER` units. Its output description
+became `SUB0`. [Startup replay](docs/research/c1-hdmi-interface-map.md#hdmi-4-startup-replay)
+
+**Next decision, offline.** Can a permitted caller cache the secondary role
+on MultiView's own registered parent and ensure its fresh HDMI 4 child
+applies it before preparation? No reviewed app path establishes this.
+Keep the TV trial parked. First verify moving HDMI 4 on `SUB0` with `MAIN`
+free before testing HDMI 1 alongside it. [Trial gate](docs/device-tests/current-plan.md#hdmi-4-and-hdmi-1)
 
 ## C1 trial readiness
 

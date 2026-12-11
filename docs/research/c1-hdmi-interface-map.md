@@ -5,6 +5,7 @@ LG OLED C1, firmware 03.53.45. [Current status](../../STATUS.md) · [Device jour
 - [Receiver allocation and passive decoding](#independent-second-path-research)
 - [HDMI 2 first-scaler assignment](#can-hdmi-2-select-sub0-during-setup)
 - [HDMI 1 ownership and placement](#hdmi-1-ownership-and-secondary-placement)
+- [HDMI 4 startup replay](#hdmi-4-startup-replay)
 - [HDMI 4 and built-in tuner routing](#built-in-tuner-preview)
 - [Two built-in DVB channels](#two-built-in-dvb-channels) and [tested attachment candidates](#dvb-attachment-candidates)
 
@@ -83,7 +84,82 @@ The [allocator trace](#how-does-the-hdmi-session-reach-the-receiver-allocator) i
 | Pipeline → internal request slot → central connection ID | The allocator looks up the pipeline text at record offset `0x803` (`0x467fc–0x46814`). It first checks occupied slots using a comparison of at most 31 bytes, otherwise it searches for a free slot among eight (`0x495a6–0x495ac`, `0x4af98–0x4afce`, `0x4b85c–0x4b86c`, `0x4a690–0x4a6aa`). One conditional diagnostic logs the slot, pipeline text and enabled flag (`0x45f08–0x45f68`, stride and loop bound at `0x45f8c–0x45f94`). The registration diagnostic at `0x39940–0x39974` can then tie a slot to a media connection ID during the same lifetime. Successful emission of these two diagnostics together remains unobserved. |
 | Copy, move and release | An existing client allows connect to return early (`0x3985c–0x39876`). Copy can leave two slots referencing one handle (`0x3ab68–0x3ab86`), move transfers it and clears the source (`0x3ac3e–0x3ac74`), and disconnect checks for other references before unregistering (`0x39b34–0x39b4c`, `0x39bb4`, `0x39d40–0x39d9a`). The ordinary TVRM `releaseResource` handler separately parses the session ID, input and purpose before calling the release API (`0x64b96–0x64bc0`). Its reply gives an operation result. It leaves physical release and the other input's continued motion unverified. |
 
-**What to retain in a passive trace.** Match each backend port switch to the TVRM request by full pipeline ID within one capture. Pair its reply by endpoints and call token. Check success, `resources.pipelineId`, and `resources.data[]` for TVRM type 19 (`VHDMIRX`) and its returned `port`. The client initializes the wire keys `data`, `type` and `port` at `0x31fa–0x320c`, `0x323a–0x324c` and `0x325a–0x326c`. GIBB's internal type for the same resource is 15. Keep request slots, central connection IDs, allocator resource ports and HDMI jack numbers distinct. Ambiguous truncated IDs, slot reuse without a recorded lifetime, an unrelated output, or an absent release leave the affected conclusion unknown. Two initial allocations alone cannot establish that HDMI 4 still held its receiver when HDMI 1 played.
+**What to retain in a passive trace.** Match each backend port switch to the TVRM request by full pipeline ID within one capture. Pair its reply by endpoints and call token. Check success, `conflictResult`, `resources.pipelineId` and `resources.data[]` for reply type **15** (`VHDMIRX`) and its returned `port`. The client initializes the wire keys `data`, `type` and `port` at `0x31fa–0x320c`, `0x323a–0x324c` and `0x325a–0x326c`. Keep request slots, central connection IDs, allocator resource ports and HDMI jack numbers distinct. Two initial allocations alone cannot establish that HDMI 4 still held its receiver when HDMI 1 played.
+
+### Two HDMI receivers in the C1 allocator
+
+**Verified offline, 2026-12-12.** The local TVRM allocation step can keep
+two physical HDMI video requests in distinct slots under the conditions
+below. We ran the saved C1 03.53.45 allocator in the [isolated ARM guest](#isolated-host-run).
+Each case started with an empty table. Paired cases committed the first
+request in the guest, copied its state into simulation, submitted a second
+pipeline and window under the same synthetic app ID, then compared both
+tables. Leaving simulation preserved the original guest state in every case.
+
+| Request order | Provider replies for HDMI inputs / video receivers | Result in the guest |
+|---|---|---|
+| 1, 2 or 4 individually | 4 / 2 configured for the fixture | Each got its own jack index and receiver 0. These runs did not query capacity. |
+| 4 → 1, 1 → 4, 1 → 2, 2 → 1 | 4 / 2 | Each first row stayed unchanged. The second row got receiver 1 with conflict code 0. |
+| 4 → 1 | 2 / 2 | Both rows remained, again with receiver masks 1 and 2. |
+| 4 → 1 | 4 / 1 | The second request returned success with conflict code `-1005`. Only HDMI 1 remained, using receiver 0. |
+| 4 → 1 | 1 / 2 | The second request failed with conflict code `-999` at the input check. Only HDMI 4 remained. |
+
+**Inputs and limits.** The physical-input watcher builds separate video
+and audio entries in `libextinput-service.so.1.0.0` (`7e497c76c377`,
+`0x85bb2–0x85bfe`). We used only video, purpose 32. The ordinary port
+mapping selects sources 8, 9 and 11 for jacks 1, 2 and 4
+(`0x83746–0x837aa`, `0x82a14–0x82a1c`). GIBB converts these to
+`0x006`, `0x106` and `0x306` (`0x28730–0x28894`, `0x2892c–0x28936`).
+The provider handles `HDMI_INPUT` through the input map
+(`0x92ff8–0x93000`, `0x930b4–0x930d2`, `0x49738–0x49784`) and
+`VHDMIRX` through `vhdmirx` (`0x9312e–0x93156`). The guest supplied
+the [saved count of two receivers](../device-tests/archive/c1-hdmi-collection-2026-11-15-to-17.md#vhdmirx-configuration--passive-qualified-key-reads)
+and a zero fixed mask (provider index 255 at `0x92bfe`, GIBB conversion
+at `0x28d48–0x28d56`). The original comparison varied input capacity
+between 4, 2 and 1. TVRM compares usage and request
+against capacity at `0x4dc62–0x4dc86`. Central media arbitration, the HDMI
+driver, audio, scaler ownership and visible motion were outside this guest.
+
+**Decoder correction.** TVRM uses internal kinds 37 and 19 for
+`HDMI_INPUT` and `VHDMIRX`. Its conversion at `0x49a0c` yields 31 and
+15. We observed the serializer pass `type`, `name` and `port` for both
+rows at `0x5f206–0x5f24e` in `tvrm.elf` (`82b6ef471b79`). The request
+handler calls that serializer at `0x64fc8` and writes `conflictResult`
+separately at `0x64fd0–0x64ffc`. The [decoder](../../scripts/hdmi-receiver-decoder.cjs)
+previously tested for 19 on the wire. The [reconnect receipt](../device-tests/c1-journal.md#hdmi-1-reconnect-under-observation)
+kept the old verdict without the list. It cannot establish whether the
+reply contained a receiver.
+
+Private runner and receipt in `build/phase-2/c1-hdmi-pair-simulation-20261212-001/`
+are `pair.py` (`c184b528a7d7`) and `comparison.json` (`05645691948b`).
+The run used `python -B build/phase-2/c1-hdmi-pair-simulation-20261212-001/pair.py`.
+To reproduce, copy the runner alone to a fresh sibling directory and run
+that copy. It creates the receipt exclusively. The [host tests](../../tests/host/hdmi-receiver-decoder.test.cjs)
+cover the serialized fields without requiring firmware. A separate replay
+wrapped the ten cases in synthetic Luna exchanges. The decoder matched
+all 16 assignments against the corresponding guest table masks, preserved
+the takeover conflict and reported no grant for the rejected request.
+
+#### Replay with measured HDMI capacity
+
+**C1 03.53.45, 2026-12-12.** GIBB builds its process-specific TVRM client
+name at `0x28d88–0x28e82` and registers the physical count callback at
+`0x28e96`. The client library (`db04ad77bd0b`) handles
+`getData` with `queryType:getPhysicalResourceNum` at `0x7394–0x73d8`.
+It forwards `queryData.inputType` and `hwResourceType` at
+`0x4048–0x40bc`. The query uses hardware kinds 19 and 37. GIBB converts
+these to 15 and 31 through `0x2b9b0` and the table at `0x302bc`.
+The [provider read](../device-tests/c1-journal.md#hdmi-receiver-capacity)
+used input codes `0x306` and `0x006`. HDMI 2 was outside this read.
+
+The measured counts of four inputs and two receivers replace the assumed
+values for the HDMI 4 + 1 fixture. In both orders, the first simulated
+pipeline retained receiver 0 and the second acquired receiver 1 with
+conflict code 0. The guest used synthetic video sessions and a zero
+fixed mask. No central arbitration, scalers or physical sources ran.
+Under `build/phase-2/c1-hdmi-capacity-20261212-001/`, `replay.py` checks
+the receipt and invokes the original guest. The output `replay.json`
+has SHA-256 `c89479e52e961e7c3dfb4f6bb3b361ba8db9e77b56daeafdf1b6e334ed99e22e`.
 
 ### Where does the separate receiver get its index?
 
@@ -95,7 +171,7 @@ The [allocator trace](#how-does-the-hdmi-session-reach-the-receiver-allocator) i
 | Delivery | In `resource-client.elf` (`5f731199a4af`), `acquireCompleteResponse` reads `state` as a boolean and `connectionId` as a string at `0x10766–0x107ba`, then passes the ID, state and message to the waiting acquisition at `0x107ea–0x10826`. The saved stock HDMI 1 trace shows registration at 63 → 65, the receiver request at 73, and the **media-server-originated** completion at 80. The receiver caller sent another completion at 83 for the same ID. The browser trace has the same directions at 27 and 32. Both projectors kept the resource names and omitted the state and index. [Stock HDMI 1 receipt](../device-tests/c1-journal.md#hdmi-1-selected-with-the-lg-remote) |
 | Physical jack | In `tvrm.elf` (`82b6ef471b79`), the conditional slot dump at `0x45f0e–0x45f68` prints the pipeline text and enabled slot. A second conditional diagnostic in `rmc_getAcquireCondition` reads the slot's current client handle, obtains its connection ID and logs both slot and ID at `0x3a890–0x3a8f6`. The caller passes the same slot to the condition check and can use it for acquisition at `0x45a7e–0x45ab8`. The slot dump runs on a separate branch. Whether both diagnostics appear for one HDMI acquisition at the TV's existing log level is **unknown**. |
 
-**What the recordings can establish.** The stock and browser HDMI 1 completions identify the receiver connection. The [later reconnect](../device-tests/c1-journal.md#hdmi-1-reconnect-under-observation) identifies the backend for port 1 and contains a TVRM reply with no type-19 entry. These are separate sessions. An older stock HDMI 2 log mentions the receiver on request line 659 and completion-tagged line 761. That projection reached its cap and retained neither a success state nor an index (`c1-stock-hdmi2-log-20261118-001/projection.json`, SHA-256 prefix `eb9b65445162`). None of these receipts establishes either jack's receiver index or release time.
+**What the recordings can establish.** The stock and browser HDMI 1 completions identify the receiver connection. The [later reconnect](../device-tests/c1-journal.md#hdmi-1-reconnect-under-observation) identifies the backend for port 1. These are separate sessions. An older stock HDMI 2 log mentions the receiver on request line 659 and completion-tagged line 761. That projection reached its cap and retained neither a success state nor an index (`c1-stock-hdmi2-log-20261118-001/projection.json`, SHA-256 prefix `eb9b65445162`). None of these receipts establishes either jack's receiver index or release time.
 
 **Candidate port match.** Within one continuously observed slot lifetime, match the accepted backend switch's full pipeline ID to the enabled-slot diagnostic, the same slot's current connection ID to the receiver registration, and that connection to the media server's successful indexed completion. A reused slot, a copied or moved handle, truncated or conflicting IDs, ambiguous overlapping requests, or missing coverage breaks attribution. An indexed completion can still be reported for the media connection alone. Release needs its own evidence.
 
@@ -124,11 +200,11 @@ The indexed assignment also appears in the [pinned upstream resource manager](ht
 
 **Verified with synthetic C1 media traffic.** A callback from the media server to the registering client, carrying the returned connection ID, `state: true` and one indexed `VHDMIRX`, establishes a grant for that connection. In the host fixture, index 0 maps to HDMI 1 through the full backend pipeline ID and the current connection in enabled slot 5. With a gap, slot reuse or an ambiguous handle, the same fixture reports index 0 with the jack unknown. The client-originated callback adds no grant. The public report refers to the registration by reply line. [Decoder tests](../../tests/host/hdmi-receiver-decoder.test.cjs) · [Normalized slot evidence](c1-receiver-decoder.md#offline-receiver-decoder)
 
-**HDMI 1 controls checked separately.** The stock server callback at event 80 matches registration reply 65. In the browser run the corresponding events are 27 and 19. Both summaries retained resource names and omitted success state and index. The reconnect receipt retains `no_receiver_in_reply` at lines 17 → 19. Each receipt leaves the actual receiver index and release time unknown. [Capture references and digest prefixes](#what-can-a-passive-trace-attribute-to-an-hdmi-port) · [Reconnect receipt](../device-tests/c1-journal.md#hdmi-1-reconnect-under-observation)
+**HDMI 1 controls checked separately.** The stock server callback at event 80 matches registration reply 65. In the browser run the corresponding events are 27 and 19. Both summaries retained resource names and omitted success state and index. The reconnect receipt retains only the [superseded decoder verdict](#two-hdmi-receivers-in-the-c1-allocator) at lines 17 → 19. Each receipt leaves the actual receiver index and release time unknown. [Capture references and digest prefixes](#what-can-a-passive-trace-attribute-to-an-hdmi-port) · [Reconnect receipt](../device-tests/c1-journal.md#hdmi-1-reconnect-under-observation)
 
 **Host-tested with synthetic traffic.** In the interleaved fixture, HDMI 4 received allocator index 1 and HDMI 1 received index 0. Both callers used token 70. HDMI 1's reply arrived first. Its release acknowledgment at line 12 (1,100 ms on the synthetic clock) points back to its allocation at line 6. The decoder also handles missing or contradictory replies, unrelated sessions, port rebinding, and release calls nested in a close. It emits no pipeline or endpoint IDs. [Acceptance cases](../../tests/host/hdmi-receiver-decoder.test.cjs) · [Input and output](c1-receiver-decoder.md#hdmi-pair-handoff)
 
-**Earlier ownership captures.** The saved browser and stock HDMI 1 ownership monitors each retained 24 calls. The combined stock HDMI 2 monitor retained 21. Among these 69 calls there were zero TVRM request or release exchanges. The saved HDMI 4 + HDMI 1 page log has 14 playback and UI events. It cannot supply receiver indices or release acknowledgments. During the later HDMI 1 reconnect, this decoder matched a successful port-bound TVRM reply with zero type-19 entries. The actual assignments and their lifetimes remain unknown. [Reconnect receipt](../device-tests/c1-journal.md#hdmi-1-reconnect-under-observation) · [Capture references](#what-can-a-passive-trace-attribute-to-an-hdmi-port) · [Pair receipt](../device-tests/c1-journal.md#browser-hdmi-pair--40-second-retry)
+**Earlier ownership captures.** The saved browser and stock HDMI 1 ownership monitors each retained 24 calls. The combined stock HDMI 2 monitor retained 21. Among these 69 calls there were zero TVRM request or release exchanges. The saved HDMI 4 + HDMI 1 page log has 14 playback and UI events. It cannot supply receiver indices or release acknowledgments. The actual assignments and their lifetimes remain unknown. [Reconnect receipt](../device-tests/c1-journal.md#hdmi-1-reconnect-under-observation) · [Capture references](#what-can-a-passive-trace-attribute-to-an-hdmi-port) · [Pair receipt](../device-tests/c1-journal.md#browser-hdmi-pair--40-second-retry)
 
 ## Can the app wait for HDMI 2 to confirm SUB0?
 
@@ -617,6 +693,7 @@ The distinction is visible in the port values themselves:
 |---|---|---|---|
 | Laptop on HDMI 1 | Logical port 1, ordinary model mapping | **3 observed** | App trace, port switch 15 and accepted HDMI connection 96. [HDMI 1 trial](../device-tests/c1-journal.md#browser-hdmi-1-connector-ownership) |
 | Stock HDMI 2 | Logical port 2, ordinary model mapping | **2 observed** | Stock trace, port switch 333 and accepted HDMI connection 395. [HDMI 2 capture](../device-tests/c1-journal.md#stock-hdmi-2-switch--read-only-log-capture) |
+| PS5 on HDMI 4 | Logical port 4, ordinary model mapping | **0 observed** | All 20 connected HDMI rows in the [visible PS5 watch](../device-tests/c1-journal.md#current-scaler-holder-status) reported source index 0. |
 | Native media frontend | Logical port 5, separate controller branch | **4 in code** | The controller passes 4 directly to the video element. Neither saved capture contains a port-5 switch. Its live output and board wiring remain **unknown**. |
 
 **Caller and service.** On a fresh switch, `UTPConnector::_connect()` in
@@ -984,6 +1061,11 @@ call. A cached owner command has no completion barrier before preparation.
   `InitialWindow` branch compares that string and dispatches `setWindowId`
   (`0x99420–0x9948a`). The value sent to the video sink is a window ID.
   This branch supplies no secondary role to the scaler decision.
+- When `setWindowId` creates a surface in `libav-connector.so.1`, it looks
+  up `surface` then `video` (`0x1b0a8–0x1b12c`). It copies the existing
+  **video role to the surface** (`0x1b13c–0x1b14e`). The later video
+  update writes the window type at `+0xac` (`0x1b206–0x1b20a`). Delaying
+  attachment supplies no new role to the video child.
 - In the connector library, `changeSink` first looks for a UTP node
   (`0x1a424–0x1a432`). If present it updates that node and returns
   (`0x1a464–0x1a466`). The normal-window video-role handler is on the
@@ -996,11 +1078,7 @@ returned ID. The common HDMI backend switch parses only `pipelineId`,
 `portId` and `inputSourceType` before resolving its watcher
 (`extinput-integration.elf`, SHA-256 prefix `4caec3536b68`,
 `0x4e306–0x4e350`, `0x4e480–0x4e488`). The backend window-ID handler
-uses `NormalWindow` (`0x4cf6e`). The internal sub-scaler callback computes
-availability from resource and Dolby conflict state, then relays availability
-to the HDMI video element (`libextinput-service.so.1.0.0`, SHA-256 prefix
-`7e497c76c377`, `0x855de–0x8570a`, `0x64c7c–0x64dc2`). These paths give
-no evidenced selection or grant of a secondary scaler for port 4.
+uses `NormalWindow` (`0x4cf6e`).
 [HDMI 4 control](../device-tests/c1-journal.md#0112-physical-hdmi-4--moving-picture-and-sound)
 
 The AV connector has a [running-session move path](#move-hdmi-1-to-sub0-before-opening-hdmi-4).
@@ -1010,7 +1088,149 @@ also found zero coverage for the native HDMI control's open and switch methods
 in the current configuration. The regular browser path was tested separately.
 No move was attempted. [Read-only receipt](../device-tests/c1-journal.md#hdmi-4-secondary-selector-read-only-check)
 
-**Reopen gate.** Find an app-accessible way to acquire the secondary scaler
+**Separate output constraint.** In `videooutput.elf` (`e3f86a398e68`),
+`checkOccupySubScaler` checks sink ID 0 (`0x6b3d0–0x6b3d6`) and combines
+`subScalerOccupied`, `hfrEnabled` and `hdmiVrrInfo.vrrEnabled` with OR
+(`0x6b434`, `0x6b604–0x6b60c`, `0x6b648–0x6b66c`, `0x6b53a–0x6b542`).
+`doSetVideoData` passes that result to `doOccupySubScaler` at
+`0x6de04–0x6de12`. The [visible PS5 watch](../device-tests/c1-journal.md#current-scaler-holder-status)
+omitted these flags (`read.cjs:65–68`). Whether this path affected the
+handoff is unknown. A future placement trial should control high frame
+rate and variable refresh rate independently of receiver allocation.
+
+##### HDMI 4 startup replay
+
+**Verified offline, 2026-12-12.** Two separate ARM replays on saved C1
+03.53.45 code located the missing step. The HDMI watcher can select port 4
+with a playback frontend. An initialized video child can request only
+`SUB_SCALER` on its first attempt. **Unknown** whether MultiView can own a
+fresh port-4 child and deliver the command to it in time. The replays did
+not join the two processes, contact the TV or grant a resource.
+
+**Port selection.** In `libextinput-service.so.1.0.0` (`7e497c76c377`),
+the guest supplied a synthetic nonempty frontend to
+`WatcherHDMI::_setConfigForMediaFrontend` (`0x83070`), then ran
+`_setPort` (`0x83698`) and `getElementConfigData` (`0x41f50`).
+Logical 4 produced `HDMI_4` and changed the video entry's source enum
+from 12 to 11 (`0x83750 → 0x837a8 → 0x82a14`). It skipped HDMI 1's
+sound-path branch. The port-5 control kept 12. Both lookups returned
+`video-hdmi` and `video-sink`. Only 12 skips the HDMI receiver request
+in `libgibb-pipeline.so.1.0.0` (`98c22261bab5`, `0x251f8–0x25246`,
+`0x25b98–0x25ba0`). These enums differ from the
+[hardware port indices](#what-does-the-native-callers-fixed-port-5-select).
+The dummy frontend establishes no valid app argument or physical picture.
+
+**First request.** The fixture used the saved video constructor, a synthetic
+`NormalWindow` implementor and surface, and the proxy's actual foreground,
+render and private-command callbacks. This matches the video-sink builder's
+kind 200 (`video-sink.elf`, `61fcee10`, `0xaeec–0xaf20`) and the connector's
+video and surface branch (`0x190c4–0x190de`, `0x192c0–0x19392`).
+The guest queued events in memory and ran the first scheduled connect
+callback at `0x1bf60`. It recorded the serialized request at `0x1b644`
+before the resource client call. A separate call to
+`updateConnectionInformation` (`0x13a2c`) checked the output description.
+
+| What the guest delivered to that child | First request | Formatted sink |
+|---|---|---|
+| Ordinary foreground and render callbacks | `MAIN_SCALER` × 1 | `MAIN` |
+| `setSink` with `{"videoSink":{"type":"sub_video"}}` after initialization, before either callback or between them in either order | `SUB_SCALER` × 3 | `SUB0` |
+| Same command after both callbacks, before the queued work ran | `SUB_SCALER` × 3 | `SUB0` |
+| Command before initialization, missing surface, bare string in `videoSink`, or unstripped outer `avSink` at the child | `MAIN_SCALER` × 1 | `MAIN` |
+| Render descriptor alone changed to `SUB0` | `MAIN_SCALER` × 1 | `MAIN` |
+
+The late success required holding the event loop in the guest. The first
+event was queued at role 2, the second at role 4. The first callback read
+the current role during preparation (`0x1b5a6`, `0x12df6–0x12e66`).
+No app-controlled delay is established. The three units match the entire
+configured SUB pool (`umediaserver_resource_config.txt`, `50609323ba9e`,
+lines 278–286). [Phase 1 local clips](../device-tests/archive/lg-c1-phase-1.md#mainsub-010-full-staged-feedplay--visible-overlap-verified)
+held all three alongside MAIN. HDMI availability remains unknown.
+
+**Can the app deliver it?** The candidate is a fresh, registered parent
+with a cached secondary sink, a [frontend open preserving that parent's ID](#would-our-native-helper-keep-its-registered-media-id-on-hdmi-1)
+and physical port 4. The following limits still apply.
+
+- The media server serializes the **contents** of `avSink` at
+  `0x48e92–0x48ea4` and can replay the cached string on owner association
+  (`media-server.elf`, `1f3a45553139`, `0x4b808–0x4ba04`). The inner
+  payload above belongs at the child callback. Adding either shape to
+  ordinary HDMI open or switch supplies no such delivery.
+- `libav-proxy.so.1` (`bcbd9740e258`) requests ownership before tracking
+  foreground (`0x7148`, `0x7158`). The client sends and subscribes on
+  the same connector (`libresource_mgr_client.so.1`, `5f731199a4af`,
+  `0xe6e4–0xe72c`, `0xc3d2–0xc3f0`). It does not wait for role application.
+  Once delivered, the ordinary non-AirPlay command goes directly to
+  `_setSink` (`0x1d63e–0x1d64c`, `0x1d6da–0x1d6e4`). The proxy returns
+  1 even for commands that left the role unchanged
+  (`0x6bf2–0x6bfe`, `0x6c70–0x6c96`).
+- No [probe coverage](../device-tests/c1-journal.md#hdmi-4-secondary-selector-read-only-check)
+  was recorded for either selector. Neither saved UTP image (ATSC
+  `721394f165f3`, DVB `745ff06f5eef`) contains the ASCII strings
+  `setSink`, `avSink` or `videoSink`, or an exported external-input sink
+  callback. The Starfish setter addresses its own proxy
+  (`libplayerAPIs.so.1`, `0b0f665415e6`, `0x46c7e–0x46ca0`, `0x4a470`).
+  No examined caller establishes an app-permitted cache write for this
+  HDMI child. A fresh switch still runs load and play together. Even the
+  reuse result 16 skips only post-load work (`0x97c22–0x97c4e`).
+
+Private receipts under `build/phase-2/c1-hdmi4-role-simulation-20261212-001/`
+are `frontend.json` (`fbc2fa9ca125`, two configurations) and `replay.json`
+(`4ef3118d097f`, ten cases). From the repository root the runs used
+`python -B build/phase-2/c1-hdmi4-role-simulation-20261212-001/frontend.py`
+and `python -B build/phase-2/c1-hdmi4-role-simulation-20261212-001/role.py`.
+Keep the original receipts and run copies in a fresh sibling directory.
+
+##### Does the HDMI plug-in's sub-scaler request select the video child's role?
+
+**Verified offline on C1 03.53.45.** The earlier review followed the
+service's availability reply as far as the input element. Following both
+directions in the saved binary identifies an internal driver rule and
+audio/resource updates. The path gives no app-controlled write to the
+AV connector role read by its first scaler request.
+
+| Step | Evidence in the saved firmware |
+|---|---|
+| Where the message starts | In `video-hdmi.elf` (`f6b8e5c055b4`), `HdmiVideoControl::periodicTask` calls the scaler-mode rule at `0x405e4`. A change in that rule dispatches to `HdmiVideo::requestSubScalerResource` at `0x3ec10`. It sends an element message named `subScalerResource` with a Boolean `requestSubScaler` at `0x38ec2–0x38f5a`. |
+| What the watcher does | In `libextinput-service.so.1.0.0` (`7e497c76c377`), `WatcherHDMI::cbSubScalerResource` calls `_ctrlDualResource` through slot `+0x17c` at `0x85556–0x8555c`. The relocated watcher slots resolve its arguments 32 and 512 to `_ctrlRes4HDMI` and `_ctrlRes4AudioDual` (`0x826c4–0x826d2`, `0x82754–0x82760`). Those branches initialize audio input and decoder state (`0x88f0a–0x88f3c`, `0x89db2–0x89de6`). |
+| Where the reply lands | The watcher calls `setSubScalerRequest` with resource-conflict state (`0x85684–0x856c4`). The controller inverts that Boolean and calls `setSubScalerAvailable` on `video-hdmi` (`0x64d48`, `0x64db4–0x64e02`). The plug-in stores it in the driver's scaler-mode rule at byte `+5` (`0x36f0a–0x36f1c`). The AV video connector reads a separate role at `+0x3c`. The stored availability flag gives no evidence of a secondary grant or a `SUB0` route. |
+
+**Permission-listed display candidate.** The saved policy receipt contains
+an exact native-probe rule for `tv.display/setSubWindowMode`. The saved
+legacy ATSC (`7d6ed117b10a`) and DVB (`aca6401ce435`) implementations of
+`interface_display_setSubWindowMode` immediately return zero
+(`0x4d92e4`, `0x68f174`). The corresponding sub-window properties and
+dual-window mode exports also immediately return zero
+(`0x4d9374`, `0x68f204`, `0x4d92f4`, `0x68f184`). The earlier bounded
+registration lookup left the Luna service provider unknown. If a saved
+registration or stock caller identifies a different provider, check its
+actual implementation before considering a device call.
+[Permission and registration receipt](../device-tests/c1-journal.md#live-tuner-and-secondary-output-read-only-checks)
+
+##### Does the saved browser call the display window-mode setter?
+
+**Offline result on C1 03.53.45.** The saved `libcbe.so`
+(`2eb542f9011c`) has the `luna://com.webos.service.tv.display` prefix
+at `0x4872140`. It is entry 1 of the URL builder's table, at
+`0x52a6864`. The builder loads the base at `0xb46606`, indexes it using
+the caller's service enum at `0xb46608`, and appends the method at
+`0xb46644–0xb46652`. A bounded Thumb immediate-branch scan of the
+builder at `0xb465c8` and its known veneer at `0x3061abc` found 38 direct
+call candidates, with no call setting the service argument to 1. The
+known HDMI caller at `0x328db32–0x328db36` was present and selects entry
+6, UTP extinputs. The image contains no literal `setSubWindowMode`. This
+search covers the saved binary's direct paths through that builder.
+Other callers that construct URLs outside it remain unknown.
+
+Among the saved C1 text files searched, the display name occurred in
+the compatibility policy and tooling that queried it. No retained
+`.service` registration identified its provider. A follow-up attempted
+to read the hub's client list to identify live registration independently
+of filenames. Its connection closed before the list command ran.
+[Provider lookup receipt](../device-tests/c1-journal.md#display-provider-hub-lookup)
+
+##### Reopen gate for HDMI 4 and the tuner
+
+Find an app-accessible way to acquire the secondary scaler
 for an owned physical source. An initial secondary grant or a move that
 verifiably releases the main scaler before the other source opens would give
 a distinct trial. The device pass condition is independently advancing

@@ -8,13 +8,33 @@ preparation wording is not current authorization or a replay queue. Current
 permission/bounds live in the [current plan](current-plan.md); interpretation
 corrections and saved-input locations live in the [evidence ledger](../research/c1-hdmi-evidence-ledger.md).
 
+## HDMI receiver capacity
+
+**2026-12-12, C1 OLED55C14LB, 03.53.45 reference firmware.** The owner
+reported the TV awake with no active HDMI content. One pinned read-only
+connection identified a single registered TVRM client for
+`/usr/sbin/extinput-integration`. Four `getPhysicalResourceNum` queries
+returned the same inventory for HDMI 4 and HDMI 1.
+
+| Input queried | HDMI inputs (`HDMI_INPUT`) | Video receivers (`VHDMIRX`) |
+|---|---:|---:|
+| HDMI 4 | 4 | 2 |
+| HDMI 1 | 4 | 2 |
+
+These are shared capacity counts. Free units, concurrent grants and picture
+delivery remain unknown. No source was opened and no input was switched.
+The connection closed normally. Private receipt
+`build/phase-2/c1-hdmi-capacity-20261212-001/summary.json`, SHA-256
+`89c78d2f2a633f25b2e8f256a49b0f3282abca47dae6ef84ad25b8347360dd22`.
+[Query and offline replay](../research/c1-hdmi-interface-map.md#replay-with-measured-hdmi-capacity)
+
 ## Current scaler holder status
 
 **PS5 visible on HDMI 4, 2026-11-29.** The owner confirmed the PS5 picture
 after the ready cue, about 30 seconds into the watch. One read-only connection
 collected a baseline and 30 further pairs of output status and pipeline
 inventory at two-second intervals. From about 22 seconds to the end, 20
-consecutive pairs showed connected `MAIN` with source `HDMI` and app
+consecutive pairs showed connected `MAIN` with source `HDMI`, source index 0 and app
 `com.webos.app.hdmi4`. In each inventory exactly one HDMI 4 AV connector
 held `MAIN_SCALER[0]` (capture-local ID 17). Its audio sibling held
 `MAIN_SOUND[0]` (16), and the HDMI 4 TV pipeline (18) held `HDMI_INPUT[3]`
@@ -138,6 +158,15 @@ Private receipts under `build/phase-2/c1-tuner-placement-20261123-001/`
 | `builtin-tuner-videooutput-summary.json` | `fae3c5505287b2fac31843dfda27c2b8edfa6f9192b300311cca76056e1e2203` |
 | `display-registration-summary.json` | `d6ee2fc6c01acf524713783388b587a860ed3bdce30e016659fcb883efe2a67c` |
 
+## Display provider hub lookup
+
+2026-11-29 (Athens), C1 OLED55C14LB, 03.53.45. One authorized read-only
+connection attempt closed during setup before the Luna client list ran.
+The receipt records zero device queries. Live `tv.display` registration
+and its provider remain unknown. Private receipt
+`build/phase-2/c1-display-provider-20261129-001/summary.json`,
+SHA-256 `95a5611fbde0cc4fd55de55ca130e0b514537f922bbd233de2cef3420e1fda57`.
+
 ## HDMI 4 secondary selector read-only check
 
 2026-11-23 (Athens), C1 03.53.45. One pinned connection completed five bus
@@ -219,7 +248,7 @@ Private receipt: `build/phase-2/c1-stock-hdmi1-grant-20261121T230928.806Z/invent
 
 2026-11-21, C1 03.53.45. The owner unplugged the laptop while Jellyfin was on screen. The passive monitor reported ready before reconnect. Jellyfin stayed on screen after reconnect. The owner then selected HDMI 1 with the remote, saw the laptop picture moving and returned to normal Jellyfin playback with the cable connected.
 
-The 100-second monitor retained 86 filtered envelopes. UTP accepted a port-1 switch at lines 1 → 36. The HDMI backend accepted its port-1 switch at 3 → 33. Between that call and reply, TVRM accepted a resource request for the same backend pipeline at 17 → 19. The returned resource list contained zero type-19 entries (`VHDMIRX`). The decoder reported `observed / no_receiver_in_reply`. The capture contained no selected open, close or TVRM release call. Session creation, receiver index and release time remain unknown.
+The 100-second monitor retained 86 filtered envelopes. UTP accepted a port-1 switch at lines 1 → 36. The HDMI backend accepted its port-1 switch at 3 → 33. Between that call and reply, TVRM accepted a resource request for the same backend pipeline at 17 → 19. The decoder reported `observed / no_receiver_in_reply`. **Corrected 2026-12-12.** That version checked for internal kind 19. The [C1 serializer uses type 15](../research/c1-hdmi-interface-map.md#two-hdmi-receivers-in-the-c1-allocator). The collector saved the verdict without `resources.data[]` (`monitor.cjs:96–97,138–140`). Whether that reply included a receiver is unknown. The capture contained no selected open, close or TVRM release call. Session creation, receiver index and release time remain unknown.
 
 The stream and SSH connection closed normally with no cap, malformed envelope or partial line. Private receipt `build/phase-2/c1-hdmi1-receiver-20261121-002/monitor-result.json`, SHA-256 `aa8924c7ac7942ccf59a397d46ff1e22621c68d8c92bd51e56643da140d7750e`. The adjacent collector records the UTP, backend and TVRM filters. The receipt retains redacted switch exchanges and the decoder verdict.
 

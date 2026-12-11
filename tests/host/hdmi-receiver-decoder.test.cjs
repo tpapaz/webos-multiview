@@ -20,12 +20,31 @@ const resource = (method, pipelineId, token) =>
     call(tvrm, method, token, {pipelineId, ...scope}, pipelineId === 'private-A' ? ':clientA' : ':clientB');
 const result = {returnValue: true, tvcoResult: 0};
 const grant = (request, index) => reply(request, {...result, resources: {
-    pipelineId: request.payload.pipelineId, data: [{type: 37, port: 0}, {type: 19, port: index}]
+    pipelineId: request.payload.pipelineId, data: [{type: 15, name: 'VHDMIRX', port: index}]
 }});
 const run = rows => decode(rows.map(row => JSON.stringify(row)).join('\n'));
 const a = select('private-A', 4), b = select('private-B', 1);
 const getA = resource('requestResource', 'private-A', 70), getB = resource('requestResource', 'private-B', 70);
 const release = resource('releaseResource', 'private-B', 71);
+
+test('decodes the C1 serializer output for HDMI 4 then HDMI 1 without mistaking jack indices for receivers', () => {
+    const first = reply(getA, {...result, conflictResult: 0, resources: {pipelineId: a.payload.pipelineId, data: [
+        {type: 31, name: 'HDMI_INPUT', port: 3}, {type: 15, name: 'VHDMIRX', port: 0}
+    ]}});
+    const second = reply(getB, {...result, conflictResult: 0, resources: {pipelineId: b.payload.pipelineId, data: [
+        {type: 31, name: 'HDMI_INPUT', port: 0}, {type: 15, name: 'VHDMIRX', port: 1}
+    ]}});
+    const report = run([a, getA, first, reply(a), b, getB, second, reply(b)]);
+    assert.deepEqual(report.events.map(e => [e.port, e.kind, e.receiverIndex, e.conflictResult]), [
+        [4, 'receiver_assigned', 0, 0], [1, 'receiver_assigned', 1, 0]
+    ]);
+    // One-receiver control. The second request still succeeds with the original receiver.
+    const takeover = grant(getB, 0);
+    takeover.payload.conflictResult = -1005;
+    const reassigned = run([a, getA, first, reply(a), b, getB, takeover, reply(b)]);
+    assert.deepEqual(reassigned.events.map(e => [e.receiverIndex, e.conflictResult]), [[0, 0], [0, -1005]]);
+    assert.equal(run([b, getB, grant(getB, 0), reply(b)]).events[0].conflictResult, null);
+});
 
 test('attributes nested calls and out-of-order replies with reused tokens to the right jacks', () => {
     const close = call(hdmi, 'close', 20, {pipelineId: 'private-B'}, ':switcher');
@@ -64,9 +83,11 @@ test('requires matching service, successful switch and allocation, full pipeline
     assert.equal(output(good, reply(a,{returnValue:false})).reason, 'unproven_port_binding');
     assert.equal(output(reply(getA,{...result,resources: {pipelineId: 'wrong',data: []}})).reason, 'pipeline_mismatch');
     const withData = data => output(reply(getA,{...result,resources: {pipelineId: 'private-A',data}}));
-    assert.equal(withData([{type:15,port:0},{type:37,port:1}]).kind, 'no_receiver_in_reply');
-    assert.equal(withData([{type:19,port:255}]).reason, 'ambiguous_receiver');
-    assert.equal(withData([{type:19,port:0},{type:19,port:1}]).reason, 'ambiguous_receiver');
+    assert.equal(withData([{type:19,port:0},{type:31,port:3}]).kind, 'no_receiver_in_reply');
+    assert.equal(withData([{type:19,name:'VHDMIRX',port:0}]).reason, 'invalid_resource_list');
+    assert.equal(withData([{type:15,name:'HDMI_INPUT',port:3}]).reason, 'invalid_resource_list');
+    assert.equal(withData([{type:15,port:255}]).reason, 'ambiguous_receiver');
+    assert.equal(withData([{type:15,port:0},{type:15,port:1}]).reason, 'ambiguous_receiver');
     assert.equal(withData([{}]).reason, 'invalid_resource_list');
     const unrelated = resource('requestResource', 'private-background', 90);
     assert.equal(run([a, reply(a), unrelated, grant(unrelated,0)]).events[0].reason, 'no_tvrm_exchange');
@@ -222,7 +243,7 @@ test('prefix collisions and competing switches across a nested completion break 
     assert.equal(mediaFindings([...start, complete, select(prefix + '1', 4), reply(binding)])[0].port, null);
 });
 
-test('one successful TVRM list can omit type 19 while the media server assigns an indexed receiver', () => {
+test('one successful TVRM list can omit type 15 while the media server assigns an indexed receiver', () => {
     const allocatorReply = reply(getB, {...result, resources: {pipelineId: b.payload.pipelineId, data: []}});
     const rows = [...beforeSlot, getB, pipeline, connection, complete, allocatorReply, reply(b)];
     const full = run(rows);
@@ -236,15 +257,12 @@ test('one successful TVRM list can omit type 19 while the media server assigns a
     assert.equal(badSwitch[0].port, null);
 });
 
-test('the HDMI 1 stock and reconnect controls give independent, incomplete findings', () => {
-    // Replay only the fields retained in the stock callback and the separate TVRM allocation verdict.
+test('a names-only stock callback cannot supply a grant for another session', () => {
     const namesOnly = {...complete, payload: {connectionId, resources: ['HDMI_INPUT','VHDMIRX']}};
     const stock = mediaFindings([registration, registered, namesOnly]);
     assert.equal(stock[0].kind, 'unknown');
     assert.equal(stock[0].receiverIndex, undefined);
-    const reconnect = [b, getB, reply(getB, {...result, resources: {pipelineId: b.payload.pipelineId, data: []}}), reply(b)];
-    assert.deepEqual(run(reconnect).events.map(e => [e.port, e.kind]), [[1, 'no_receiver_in_reply']]);
-    assert.equal(mediaFindings([...reconnect, complete])[0].reason, 'unproven_registration');
+    assert.equal(mediaFindings([b, getB, grant(getB, 0), reply(b), complete])[0].reason, 'unproven_registration');
     assert.equal(run([coverage, registration, registered, coverage, complete]).reason, 'unexpected_capture_header');
 });
 

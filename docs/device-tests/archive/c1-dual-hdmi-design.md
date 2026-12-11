@@ -120,8 +120,9 @@ replay and identify an existing C1 evidence source for each required field.
 1. **Receiver.** Arm before either relevant open or reconnect. Retain the
    backend port switch and the TV resource manager's request and reply in
    the same capture, including full pipeline IDs, endpoints, tokens and
-   returned type-19 index. Also retain media registration and the server's
-   indexed `acquireComplete` callback. That callback alone identifies a
+   returned type-15 `VHDMIRX` index and `conflictResult`. Also retain media
+   registration and the server's indexed `acquireComplete` callback.
+   That callback alone identifies a
    connection. Attributing it to a jack needs a proven pipeline-to-connection
    link through the same slot lifetime. Conditional TVRM logs can omit that
    link and slot resets can be silent. [Receiver decoder](../../research/c1-receiver-decoder.md#offline-receiver-decoder)

@@ -16,19 +16,50 @@ evidence needed to reopen each parked trial.
 
 ### HDMI 4 on the secondary scaler
 
-**HDMI 4 on SUB, HDMI 1 on MAIN.** The ordinary HDMI 4 holder and the
-in-app handoff are already documented. Reopen this arrangement when an
-app-accessible caller can apply the secondary role to its own physical
-port-4 video child before the first scaler request. The first useful
-single-input trial would check that child's first request and grant for
-`SUB_SCALER` and moving HDMI 4 on `SUB0` while `MAIN` is free. Only then
-would opening HDMI 1 test overlap. [Firmware check](../research/c1-hdmi-interface-map.md#hdmi-4-control-and-selector)
+**Parked after the [HDMI 4 startup replay](../research/c1-hdmi-interface-map.md#hdmi-4-startup-replay).**
+Reopen with an app-permitted caller that reaches MultiView's own fresh
+port-4 video child after initialization and before its first preparation.
+The playback frontend resolved port 4 offline. A successful callback alone
+also occurred in controls that still requested MAIN. A delay, a changed
+render descriptor or another stock switch cannot establish this ordering.
+
+The first useful trial would run HDMI 4 alone. Match the physical session
+to its video child and retain its first request, quantity and grant indices.
+The C1 replay predicts `SUB_SCALER` quantity 3 with no `MAIN_SCALER`.
+Verify a moving PS5 picture on `SUB0`, `MAIN` free and normal restoration
+on exit. Only then would adding HDMI 1 test overlap.
+
+The [offline two-receiver comparison](../research/c1-hdmi-interface-map.md#two-hdmi-receivers-in-the-c1-allocator)
+showed that a successful second request can replace the first. In any
+future authorized pair trial, retain the two type-15 receiver indices,
+conflict codes and overlapping ownership. Prefer fixed 60 Hz with VRR off
+on both sources for the first comparison, since the output service checks
+high frame rate and VRR when deciding whether to occupy the secondary scaler.
+Changing signal format alone does not reopen the default pair trial.
+
+**Capacity check complete.** The [live provider](c1-journal.md#hdmi-receiver-capacity)
+reported four inputs and two video receivers. The [offline replay](../research/c1-hdmi-interface-map.md#replay-with-measured-hdmi-capacity)
+retained both assignments in either order. No repeat with active sources
+is needed for these counts.
+
+The HDMI plug-in's sub-scaler callback closes as a startup selector lead.
+It returns availability to the input driver. The saved legacy display
+window-mode routines return immediately. A new trial still needs a caller
+that reaches the port-4 video child's role before preparation.
+[Offline checks](../research/c1-hdmi-interface-map.md#does-the-hdmi-plug-ins-sub-scaler-request-select-the-video-childs-role)
+
+The saved browser's direct URL builder calls gave no window-mode caller.
+One bounded hub-list attempt closed before its query. When the TV is known
+reachable, a read of the [Luna hub client list](https://www.webosose.org/docs/tools/commands/ls-monitor/)
+can identify a currently registered display provider. Review its handler
+offline if a provider is observed. A registration by itself does not open
+a scaler trial. [Provider check](../research/c1-hdmi-interface-map.md#does-the-saved-browser-call-the-display-window-mode-setter)
 
 ### Completed attempts
 
 - **Default browser pair, closed.** The first attempt produced no visible first picture. The second missed the HDMI 1 start deadline. The third reached both inputs with HDMI 4 still attached. Its picture stopped when HDMI 1 played and resumed when HDMI 1 closed. Changing the timeout, CSS or button sequence leaves the routing unchanged. [Pair trials](c1-journal.md#browser-hdmi-pair--40-second-retry)
 - **Ordinary HDMI 1 ownership, closed.** In independent browser and remote-selected runs, the same child that requested the main scaler received a rejected owner reply (63 → 67 and 111 → 114 respectively). The ordinary open clears a supplied parent ID. A repeat of either open has no new ownership mechanism. [Browser trace](../research/c1-hdmi-interface-map.md#where-does-the-hdmi-video-connector-get-its-owner) · [Stock trace](c1-journal.md#hdmi-1-selected-with-the-lg-remote)
-- **Receiver monitoring, closed for this decision.** The reconnect reply contained no receiver entry. The later bounded window retained no reportable completion. Even an indexed grant alone would not give the app control of the video child. [Receipts](c1-journal.md#stock-hdmi-1-receiver-grant-window) · [Decoder and completed procedure](../research/c1-receiver-decoder.md)
+- **Receiver monitoring, closed for this decision.** The original reconnect decoder checked the wrong resource type. Its receipt lacks the list needed to recover an index. The later bounded window retained no reportable completion. Even an indexed grant alone would not give the app control of the video child. [Receipts](c1-journal.md#stock-hdmi-1-receiver-grant-window) · [Decoder and completed procedure](../research/c1-receiver-decoder.md)
 - **Other selectors, parked.** The stock Starfish caller selects fixed port 5. The reviewed window and pin handlers supply no ownership attachment. Output capture samples the selected picture. HDMI 2 has its own parked design. Reopen any of these only with evidence of a different physical-input or ownership mechanism. [Caller findings](../research/c1-hdmi-interface-map.md#what-does-the-native-callers-fixed-port-5-select) · [Capture review](../research/prior-art.md) · [HDMI 2 design](archive/c1-dual-hdmi-design.md)
 
 ### One remaining native candidate
