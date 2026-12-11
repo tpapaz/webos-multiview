@@ -15,17 +15,19 @@ the same inventory. Actual overlapping grants and two moving HDMI pictures
 remain **unknown**. [Live capacity read](docs/device-tests/c1-journal.md#hdmi-receiver-capacity) ·
 [Offline comparison and decoder correction](docs/research/c1-hdmi-interface-map.md#two-hdmi-receivers-in-the-c1-allocator)
 
-**Verified offline.** The C1 watcher selected HDMI 4 with a playback
-frontend. In a separate replay, delivering the secondary role to the
-initialized video child before preparation changed its first request from
-one `MAIN_SCALER` unit to three `SUB_SCALER` units. Its output description
-became `SUB0`. [Startup replay](docs/research/c1-hdmi-interface-map.md#hdmi-4-startup-replay)
+**Verified offline.** The [playback frontend](docs/research/c1-hdmi-interface-map.md#hdmi-4-startup-replay)
+resolved HDMI 4. In a separate [C1 client and manager replay](docs/research/c1-hdmi-interface-map.md#can-the-c1-media-client-prime-the-hdmi-4-parent),
+the idle client's `setSink` returned success but queued the command locally.
+The child of the registered parent requested `MAIN_SCALER`. A load or
+preload reply directed the queued command to the managed pipeline's ID.
+Only the control that supplied the command to the server for the right
+parent and delivered it early got `SUB_SCALER` × 3 first and formatted `SUB0`.
 
-**Next decision, offline.** Can a permitted caller cache the secondary role
-on MultiView's own registered parent and ensure its fresh HDMI 4 child
-applies it before preparation? No reviewed app path establishes this.
-Keep the TV trial parked. First verify moving HDMI 4 on `SUB0` with `MAIN`
-free before testing HDMI 1 alongside it. [Trial gate](docs/device-tests/current-plan.md#hdmi-4-and-hdmi-1)
+**Keep the TV trial parked.** A useful new lead must connect an
+app-permitted selector to the same fresh HDMI 4 video child before it
+prepares its first request. For preload, establish that the managed
+pipeline can own that physical input. Keep HDMI 1 outside the HDMI 4
+parent's group. [Trial gate](docs/device-tests/current-plan.md#hdmi-4-and-hdmi-1)
 
 ## C1 trial readiness
 

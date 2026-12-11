@@ -8,6 +8,25 @@ preparation wording is not current authorization or a replay queue. Current
 permission/bounds live in the [current plan](current-plan.md); interpretation
 corrections and saved-input locations live in the [evidence ledger](../research/c1-hdmi-evidence-ledger.md).
 
+## C1 media client and pipeline manager
+
+**2026-12-12, OLED55C14LB, 03.53.45 reference firmware.** One pinned
+read-only SFTP session opened two files under `/usr/lib`. Both links
+resolved to the corresponding `.so.1.0.0` files. Metadata remained stable
+and both handles, the subsystem and the connection closed normally in
+2.86 seconds. No app, playback or input command was sent.
+
+| Library | Bytes | SHA-256 |
+|---|---:|---|
+| `libums_pipeline_mgr.so.1` | 198,040 | `afb6530e2b08fa39bdd5e4b626a39c2161f19fb5b0aac645a28996f378a5c779` |
+| `libumedia_api.so.1` | 140,688 | `92701164e78e03466bb92ce61985776840d54db823bcadef31e17b370e8ba346` |
+
+Both local ARM32 files matched their recorded digests and requested
+SONAMEs. Private receipt
+`build/phase-2/c1-hdmi4-media-libraries-20261212-001/evidence/inventory.json`,
+SHA-256 `8eeef88a428cb7ad16166a35cf1000438907e1b0aee19598ad56fa6e8ab2d7bd`.
+[Offline client and manager checks](../research/c1-hdmi-interface-map.md#can-the-c1-media-client-prime-the-hdmi-4-parent)
+
 ## HDMI receiver capacity
 
 **2026-12-12, C1 OLED55C14LB, 03.53.45 reference firmware.** The owner
@@ -171,8 +190,9 @@ SHA-256 `95a5611fbde0cc4fd55de55ca130e0b514537f922bbd233de2cef3420e1fda57`.
 
 2026-11-23 (Athens), C1 03.53.45. One pinned connection completed five bus
 permission queries and closed. Neither the native nor the browser probe had
-group coverage for the examined media-server or UTP external-input sink
-selectors. The current map gave the native probe zero coverage for UTP
+group coverage for direct `com.webos.media` calls to `registerPipeline`,
+`setSink` or `setOwnerPipeline`, or for the UTP external-input sink
+selector. The saved map gave the native probe zero coverage for UTP
 external-input open and switch. The check issued no playback or routing calls.
 Private receipt `build/phase-2/c1-tuner-placement-20261123-001/hdmi-secondary-permission-summary.json`,
 SHA-256 `dcebe10efbb135de6e89be9bdc2a212e72d3ab378c7b9d8a0f33883fcd71aedf`.

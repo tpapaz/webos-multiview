@@ -6,6 +6,8 @@ LG OLED C1, firmware 03.53.45. [Current status](../../STATUS.md) · [Device jour
 - [HDMI 2 first-scaler assignment](#can-hdmi-2-select-sub0-during-setup)
 - [HDMI 1 ownership and placement](#hdmi-1-ownership-and-secondary-placement)
 - [HDMI 4 startup replay](#hdmi-4-startup-replay)
+- [Registered parent and cached secondary command](#registered-parent-and-cached-secondary-command)
+- [C1 media client and pipeline manager](#can-the-c1-media-client-prime-the-hdmi-4-parent)
 - [HDMI 4 and built-in tuner routing](#built-in-tuner-preview)
 - [Two built-in DVB channels](#two-built-in-dvb-channels) and [tested attachment candidates](#dvb-attachment-candidates)
 
@@ -1179,6 +1181,154 @@ are `frontend.json` (`fbc2fa9ca125`, two configurations) and `replay.json`
 `python -B build/phase-2/c1-hdmi4-role-simulation-20261212-001/frontend.py`
 and `python -B build/phase-2/c1-hdmi4-role-simulation-20261212-001/role.py`.
 Keep the original receipts and run copies in a fresh sibling directory.
+
+##### Registered parent and cached secondary command
+
+**Candidate on C1 03.53.45, checked offline 2026-12-12.** The server can
+store a secondary command before any children exist. Under the conditions
+below its replay reached the video child in time to change the first
+request. **Unknown for MultiView.** Neither a permitted cache writer nor
+the delivery order for a fresh physical HDMI 4 child has been established.
+
+**What changed in this test.** The [startup replay](#hdmi-4-startup-replay)
+supplied a command directly at the proxy. This guest ran the C1 resource
+manager's registration and owner methods, the server's cache and replay
+handlers, and the resource client's message builders and parsers. The
+server's actual serialized payload went through the proxy to the first
+acquire boundary. Render was already ready. The child waited for foreground.
+
+| Guest case | Sink reply | Owner accepted | First scaler request |
+|---|---|---|---|
+| Registered parent, cached command delivered before foreground | false | yes | `SUB_SCALER` × 3, formatted `SUB0` |
+| Same sends, foreground and first connect run before delivery | false | yes | `MAIN_SCALER` × 1 |
+| Same cache, simulated send failure | false | yes | `MAIN_SCALER` × 1 |
+| Pipeline manager reports handled, no other action simulated | true | yes | `MAIN_SCALER` × 1 |
+| Write before parent registration, register before join | false | yes | `MAIN_SCALER` × 1 |
+| Parent absent throughout | false | no | `MAIN_SCALER` × 1 |
+
+**Why replies mislead.** In `media-server.elf` (`1f3a45553139`), a false
+pipeline-manager result at `0x48ec2` enters the resource path. The server
+can cache the serialized `avSink` contents there and still return that
+original false result (`0x49030`, `0x491d4–0x491f4`). Owner acceptance is
+saved before the replay send (`0x4b808–0x4b81c`, `0x4ba04`, `0x4bc24`).
+Neither reply tells the app to retry or confirms the role change.
+
+**Isolation.** A separate guest case joined two children to one parent.
+Both were sent the same command. Detaching both via `resetOwnerPipeline`
+left zero children and one cached entry. The server sent it to a later
+child, too. It skipped the child of a separate parent. This route
+needs a dedicated HDMI 4 parent, with HDMI 1 outside that group.
+In `libresource_mgr.so.1.0.0` (`241500b9b1ad`), the vtable at `0x4b7e4`
+binds lookup, registration and association to `0x10c78`, `0x1f224` and
+`0x12064`. Association updates membership and the child's owner at
+`0x120b6–0x120c8`. Detachment changes them at `0x12b9a–0x12bc6`.
+
+**Delivery order.** The idle parent supplied no hold. The server reads
+the child's own foreground flag (`0x5bfaa`) and replies at `0x5c112`.
+The resource client (`5f731199a4af`) dispatches private and foreground
+callbacks at `0x1142e` and `0x11e78` or `0x12166`. The two messages could
+stay in order on one bidirectional connection. The C1 hub (`fe05e830674f`,
+`0x20538–0x20732`) also supports separate directions. In
+`libluna-service2.so.3` (`e731f7ab993d`), a new service-name lookup can
+queue the private command (`0x1d412–0x1d5a6`) while the status reply uses
+the existing request connection (`0x14744–0x1474e`, `0x1b7e6–0x1b7ec`).
+The saved traces do not identify which case applies to this child.
+
+**App access.** The [saved permission check](../device-tests/c1-journal.md#hdmi-4-secondary-selector-read-only-check)
+shows no coverage for a direct media-server cache write. In `libcbe.so`
+(`2eb542f9011c`) the ordinary media player's `SetSink` parameter reaches
+its own client (`0x32adeb6–0x32ae03e`, `0x32a81ee`). The external-input
+player (`0x3296eac–0x32970f6`) has a return-zero stub at the same virtual
+slot (`0x5361e04 → 0x327af3c`). The Starfish `setSink` event is an incoming
+command for its own player (`libplayerAPIs.so.1`, `0b0f665415e6`,
+`0xad16c–0xad170`, `0x6492c–0x6493e`). Neither is a demonstrated writer
+for an independent physical HDMI child.
+
+**Scope and remaining evidence.** The guest modeled registration IDs,
+sender bindings, callback dispatch, foreground state and transport. It
+tested both returns of the missing pipeline-manager method. It used the
+saved resource settings (`umediaserver_resource_config.txt:340–358,437–440`)
+and the earlier video fixture. It did not open HDMI, check live permission,
+grant resources or display video. The two missing providers were
+[collected and checked separately](#can-the-c1-media-client-prime-the-hdmi-4-parent).
+
+Private replay command
+`python -B build/phase-2/c1-hdmi4-cache-replay-20261212-001/cases.py`
+passed six startup cases and the isolation check. SHA-256 prefixes in that
+directory are `ebbe252b4871` for `cache.py`, `e9e5c75114bb` for `cases.py`
+and `77d78087d52c` for `results.json`. Preserve the receipt when replaying.
+
+##### Can the C1 media client prime the HDMI 4 parent?
+
+**No for the tested registration-only sequence.** The
+[two C1 libraries](../device-tests/c1-journal.md#c1-media-client-and-pipeline-manager)
+separate two queues. An idle media client keeps the command locally.
+Only a command received by the server for the child's parent can populate
+that parent's cache. All results below are offline on the 03.53.45 reference
+firmware. The owner and child are synthetic. The
+[port-4 selection check](#hdmi-4-startup-replay) remains separate.
+
+| Input to the offline replay | Parent cache entries | Video role at preparation | First request | Separately formatted output |
+|---|---:|---|---|---|
+| Register parent, call idle client `setSink`, join child | 0 | 2 | `MAIN_SCALER` × 1 | `MAIN` |
+| Supply command directly to server for that parent, deliver before foreground | 1 | 4 | `SUB_SCALER` × 3 | `SUB0` |
+| Same server input, hold delivery through preparation | 1 | 2 | `MAIN_SCALER` × 1 | `MAIN` |
+
+The descriptor still read `MAIN` at preparation in all three cases.
+The early change was the role read by the request builder at `0x12dac`.
+The guest separately invoked the formatter at `0x13a2c`. No grant or
+visible picture follows from either observation.
+
+**Why the server control works.** In `media-server.elf` (`1f3a45553139`),
+`registerPipelineCommand` registers with the resource manager at `0x5537c`.
+That leaves the pipeline manager's active map empty for this ID.
+In `libums_pipeline_mgr.so.1` (`afb6530e2b08`), virtual slot `+200`
+at `0x3f8a4` calls `setSink` at `0x182c0`. The lookup in the map at
+`+0x88` misses (`0x2452c–0x2454e`) and returns false (`0x182d4`).
+The server then looks up the **same ID** with the resource manager
+(`0x48eb6–0x48ed6`) and caches the command at `0x49030`. Both server
+controls returned false and both owner associations succeeded.
+
+**Why the client misses that parent.** The `libumedia_api.so.1` constructor
+(`92701164e78e`, `0xa6ce–0xa6dc`, `0xa74e–0xa77c`) starts with an empty
+media ID, state 0 and an empty queue. `setSink` uses this client's own
+ID and returns 1 even when dispatch queues the call in states 0 through 2
+(`0x16888–0x1693a`, `0xad00–0xad96`).
+The server's `attach` checks a separate table of managed sessions
+(`0x2e05e–0x2e0d6`). For the registered-only ID it returned false and
+reported detachment. The client attempted subscription on the echoed ID
+but left the setter queued (`0x159e8–0x15c04`). The
+[permission receipt](../device-tests/c1-journal.md#hdmi-4-secondary-selector-read-only-check)
+shows no direct `com.webos.media/setSink` coverage for either probe.
+
+**Managed preload is a different case.** Load and preload replies rewrite
+the queued ID and send `setSink` before subscribing (`0x15120–0x151ba`,
+`0x15644–0x156d0`). In the client replay, a subsequent load included
+the managed ID only after `preloadCompleted` (`0xf21c–0xf230`,
+`0x15f6e–0x15fdc`). The server dispatches to the pipeline manager at
+`0x2d50a` or `0x2f5aa`. Even when given the registered-only ID directly,
+the manager's load lookup missed and took the fresh pipeline path
+(`0x1ce70–0x1ce78`, `0x1d19c–0x1d1a4`). It copied the pipeline's own ID
+into the result and indexed it before load or preload
+(`0x1cc42–0x1cc7e`, `0x1cf90`, `0x1cca6`). For that ID the setter
+reaches `Pipeline::setSink` (`0x182d0`). A false result would still
+select that same ID for the resource lookup.
+
+**Unknown for the app.** The managed checks modeled the pipeline process,
+its ID, the dispatch handoff and the replies. They stopped at the call
+into `libums_pipeline.so.1`. Its return, physical HDMI ownership and
+delivery timing remain unknown. The configured `media` executable is
+`starfish-media-pipeline` (`umediaserver_resource_config.txt:340–358`).
+The [known Starfish caller](#which-native-caller-registers-the-parent-before-hdmi-open)
+selects fixed port 5. A useful next lead must show how a permitted caller
+can bind that managed ID to physical HDMI 4 before the child's first request.
+
+Private replay files under `build/phase-2/c1-hdmi4-media-libraries-20261212-001/`
+are `api.py` (`cf1704424fdf`, four client cases, `api.json` `4e5664f8aeac`)
+and `manager.py` (`53180eab994f`, six cases, `manager.json` `f2d415dcbb6a`).
+Run `python -B build/phase-2/c1-hdmi4-media-libraries-20261212-001/manager.py`
+to verify the saved manager results without rewriting them. Both guests
+model transport and callback order. Neither tests bus access or runs HDMI.
 
 ##### Does the HDMI plug-in's sub-scaler request select the video child's role?
 

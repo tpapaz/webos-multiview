@@ -16,12 +16,17 @@ evidence needed to reopen each parked trial.
 
 ### HDMI 4 on the secondary scaler
 
-**Parked after the [HDMI 4 startup replay](../research/c1-hdmi-interface-map.md#hdmi-4-startup-replay).**
+**Parked after the [C1 client and manager replay](../research/c1-hdmi-interface-map.md#can-the-c1-media-client-prime-the-hdmi-4-parent).**
+Skip another default switch, registration-only attach or idle client
+`setSink`. For a managed preload, first establish offline that its ID
+can own a fresh physical HDMI 4 session and receive the selector in time.
 Reopen with an app-permitted caller that reaches MultiView's own fresh
 port-4 video child after initialization and before its first preparation.
-The playback frontend resolved port 4 offline. A successful callback alone
-also occurred in controls that still requested MAIN. A delay, a changed
-render descriptor or another stock switch cannot establish this ordering.
+For cached delivery, require a dedicated HDMI 4 parent and evidence that
+the role arrives before preparation. The cache outlived child detachment
+in the replay. Keep HDMI 1 outside that group. A false sink reply can
+accompany a cache write, and a successful owner reply can accompany failed
+delivery. Neither reply alone justifies retrying.
 
 The first useful trial would run HDMI 4 alone. Match the physical session
 to its video child and retain its first request, quantity and grant indices.
