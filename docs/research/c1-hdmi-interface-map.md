@@ -10,6 +10,8 @@ LG OLED C1, firmware 03.53.45. [Current status](../../STATUS.md) · [Device jour
 - [C1 media client and pipeline manager](#can-the-c1-media-client-prime-the-hdmi-4-parent)
 - [Managed preload and the HDMI video child](#can-a-managed-preload-own-the-hdmi-4-video-child)
 - [Actual pipeline setter and child delivery](#does-the-managed-pipeline-forward-setsink-to-the-hdmi-video-child)
+- [Direct video child selection](#can-the-app-select-sub0-directly-on-the-video-child)
+- [HDMI signal mode and scaler availability](#when-does-hdmi-signal-mode-block-video-notifications)
 - [HDMI 4 and built-in tuner routing](#built-in-tuner-preview)
 - [Two built-in DVB channels](#two-built-in-dvb-channels) and [tested attachment candidates](#dvb-attachment-candidates)
 
@@ -1460,6 +1462,50 @@ Private command
 SHA-256 prefixes are `c6c57f17ab5e` for the guest and `51743e2e7f6d`
 for `results.json`.
 
+##### Can the app select SUB0 directly on the video child?
+
+**No working app route in these C1 03.53.45 replays, 2026-12-12.** We
+targeted the registered video connection itself after the
+[managed parent](#does-the-managed-pipeline-forward-setsink-to-the-hdmi-video-child)
+failed to forward the command. All 15 ordinary cases requested
+`MAIN_SCALER` × 1 first. Only the three controls that supplied the command
+directly to the initialized child requested `SUB_SCALER` × 3 first.
+
+| What changed in the ARM guest | First-request evidence |
+|---|---|
+| Use the child's own ID for `setSink` before association, after accepted association or after rejection | In `media-server.elf` (`1f3a45553139`, `0x48c38`), the pipeline manager missed the video ID. The server looked up the resource record (`0x48ed6`), counted its children (`0x48ee0`) and cached one command on that record for its own children (`0x49030`). It returned false and sent zero commands to the target itself. Knowing the exact ID cannot fix this delivery path. |
+| Build a fresh video child using `NormalWindow`, `NoWindow` or `InitialWindow` | `video-sink.elf` (`61fcee10303e`, `0xa840`, `0xadc6–0xadfc`, `0xb136–0xb164`, `0xaf0a–0xaf20`) built proxy kind 200 with window 400, 401 or 402. An unrecognized `SubWindow` control fell back to 400. In `libav-connector.so.1` (`c7cffeb1437f`, `0x1930c`, `0x12092–0x12094`) all started at role 2. Only 400 added a surface (`0x1933c–0x19386`) and waited for foreground after render. Types 401 and 402 queued the connection on render alone. |
+| Deliver the app's foreground window class to that video connection | The server's `setAppWindowTypeCommand` (`0x4d348`, `0x4d8fc`) sent the class through `updateStatus`. The client (`5f731199a4af`, `0x11ae0`) reached `libav-proxy.so.1` (`bcbd9740e258`, `0x6cd8`). Compared with `card`, `overlay` and `floating` added `OVERLAY_VIDEO` × 1 alongside MAIN. Results held with and without the TV policy callback (`0x4d90c–0x4d924`). With it, `ResourcePolicyTV::setConnectionExtraStatus` recorded the app's status in `libresource_mgr.so.1.0.0` (`241500b9b1ad`, `0x31dec`). |
+| Carry the secondary type inside `videoInfo`, directly or wrapped in `avSink` with `sink` set to `SUB0` | The sink's `setVideoInfo` (`0xa27c`, `0xa4ee–0xa514`, `0xa59c`) sent both payloads through `setDecodeInfo` (`0x60cc` in the proxy). The connector stored them intact at video offset +100 (`0x1dad0`, `0x121d0`). Role at +60 was still 2 at preparation (`0x12dac`). |
+
+**Positive controls.** For each of the three window types, invoking the
+child's secondary callback locally after initialization and before render
+changed the role to 4. We ran the first queued callback (`0x1bf60`)
+immediately, without delaying it for another event. The
+[earlier formatting check](#hdmi-4-startup-replay) mapped that role to
+`SUB0`. The saved `compat.api.json` in `admission-permission-20261112`
+lists the resource client's command callback under `private` (line 1047).
+The [app role](../../scripts/hdmi-window-installed-role.cjs#L15-L23) and
+[selector check](../device-tests/c1-journal.md#hdmi-4-secondary-selector-read-only-check)
+establish no app permission to deliver that callback to the HDMI child.
+
+The guests used synthetic app, session and window IDs, simulated IPC,
+resource client readiness and event dispatch. The construction cases ran
+the sink parser and both proxy and connector constructors. Physical port
+selection remains a [separate replay](#hdmi-4-startup-replay). No case
+opened HDMI 4, obtained a grant or exercised a live display.
+
+Private runs used `python -B` with each script below under `build/phase-2/`.
+The columns give SHA-256 prefixes for the script and saved receipt.
+
+| Script | Script hash | Receipt and hash |
+|---|---|---|
+| `c1-hdmi4-direct-child-20261212-001/direct.py` | `599bfc203130` | `results.json` · `7720d2affae8` |
+| `c1-hdmi4-window-types-20261212-001/windows.py` | `8a926d1457ed` | `results.json` · `5d756b01e7c3` |
+| `c1-hdmi4-direct-child-20261212-001/window.py` | `2ba67865279c` | `window.json` · `da02943aecc3` |
+| `c1-hdmi4-direct-child-20261212-001/window_policy.py` | `c06012ee4af5` | `window_policy.json` · `1ac6a91200da` |
+| `c1-hdmi4-video-info-20261212-001/video_info.py` | `b58a0bd92d17` | `results.json` · `4f53e5d746d9` |
+
 ##### Does the HDMI plug-in's sub-scaler request select the video child's role?
 
 **Verified offline on C1 03.53.45.** The earlier review followed the
@@ -1474,7 +1520,40 @@ AV connector role read by its first scaler request.
 | What the watcher does | In `libextinput-service.so.1.0.0` (`7e497c76c377`), `WatcherHDMI::cbSubScalerResource` calls `_ctrlDualResource` through slot `+0x17c` at `0x85556–0x8555c`. The relocated watcher slots resolve its arguments 32 and 512 to `_ctrlRes4HDMI` and `_ctrlRes4AudioDual` (`0x826c4–0x826d2`, `0x82754–0x82760`). Those branches initialize audio input and decoder state (`0x88f0a–0x88f3c`, `0x89db2–0x89de6`). |
 | Where the reply lands | The watcher calls `setSubScalerRequest` with resource-conflict state (`0x85684–0x856c4`). The controller inverts that Boolean and calls `setSubScalerAvailable` on `video-hdmi` (`0x64d48`, `0x64db4–0x64e02`). The plug-in stores it in the driver's scaler-mode rule at byte `+5` (`0x36f0a–0x36f1c`). The AV video connector reads a separate role at `+0x3c`. The stored availability flag gives no evidence of a secondary grant or a `SUB0` route. |
 
-**Permission-listed display candidate.** The saved policy receipt contains
+##### When does HDMI signal mode block video notifications?
+
+**Verified offline on C1 03.53.45.** The input plug-in can withhold
+signal and video information when a mode needs the secondary scaler
+and the driver sees it as unavailable. In `video-hdmi.elf` (`f6b8e5c055b4`)
+the periodic task checks high frame rate, scaler mode and notification
+in order (`0x405dc`, `0x405e4`, `0x4060a`). For a pending good signal,
+request byte +4 set and availability byte +5 clear, the notification
+routine returns −1 at `0x3e378–0x3e384`, `0x3e458–0x3e45c`, before
+either downstream call (`0x3e3da`, `0x3e3e2`).
+
+| Simulated timing and mode | Unavailable | Available |
+|---|---|---|
+| Fixed 3840×2160 at 60 Hz or 1920×1080 at 120 Hz | Both calls | Both calls |
+| Fixed 3840×2160 at 120 Hz | Neither call | Both calls |
+| 1920×1080 at 60 Hz with VRR or FreeSync mode 2 or 3 | Neither call | Both calls |
+
+The high-frame-rate test requires width ≥3840, height ≥2160 and raw
+frequency 771–1250 inclusive (`0x3e9b0–0x3ea08`, conversion at
+`0x3977a–0x3978c`). The scaler rule also considers width above 4096 and
+the game-mode flags (`0x3ec14–0x3ecb2`). The 26 cases paired 13 synthetic
+inputs with both availability values and stopped at the notification
+sites. We did not measure the PS5 or laptop flags during the handoff.
+This constraint neither selects the child role nor establishes a
+one-input hardware limit. The [allocator replay](#two-hdmi-receivers-in-the-c1-allocator)
+also leaves physical routing untested.
+
+Private command `python -B build/phase-2/c1-hdmi4-signal-gate-20261212-001/signal_gate.py`.
+SHA-256 prefixes are `e3a862415f01` for the guest and `3810f707373a` for
+`results.json`.
+
+##### Does the legacy display setter change the window?
+
+**No in the two saved implementations.** The saved policy receipt contains
 an exact native-probe rule for `tv.display/setSubWindowMode`. The saved
 legacy ATSC (`7d6ed117b10a`) and DVB (`aca6401ce435`) implementations of
 `interface_display_setSubWindowMode` immediately return zero

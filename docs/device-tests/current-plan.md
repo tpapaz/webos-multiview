@@ -16,12 +16,13 @@ evidence needed to reopen each parked trial.
 
 ### HDMI 4 on the secondary scaler
 
-**Parked.** The [actual C1 setter](../research/c1-hdmi-interface-map.md#does-the-managed-pipeline-forward-setsink-to-the-hdmi-video-child)
-closed managed preload as a way to deliver the secondary command to the
-HDMI child. Skip changes to preload timing, retries of the same setter,
-registration-only attach and default input switches. Reopen with a
-different app-permitted caller that reaches the physical video child
-after initialization and before it prepares its first request.
+**Parked.** Reopen with an app-permitted caller that reaches the physical
+video child after initialization and before it prepares its first request.
+Skip [managed preload](../research/c1-hdmi-interface-map.md#does-the-managed-pipeline-forward-setsink-to-the-hdmi-video-child),
+registration-only attach and default input switches. The
+[direct child checks](../research/c1-hdmi-interface-map.md#can-the-app-select-sub0-directly-on-the-video-child)
+also rule out another ID trace for the same setter, changing window
+class or type, and adding a sink label to video metadata.
 If another caller uses the [resource owner's cache](../research/c1-hdmi-interface-map.md#registered-parent-and-cached-secondary-command),
 keep HDMI 1 outside that group. The cache outlived child detachment.
 
@@ -34,9 +35,11 @@ on exit. Only then would adding HDMI 1 test overlap.
 The [offline two-receiver comparison](../research/c1-hdmi-interface-map.md#two-hdmi-receivers-in-the-c1-allocator)
 showed that a successful second request can replace the first. In any
 future authorized pair trial, retain the two type-15 receiver indices,
-conflict codes and overlapping ownership. Prefer fixed 60 Hz with VRR off
-on both sources for the first comparison, since the output service checks
-high frame rate and VRR when deciding whether to occupy the secondary scaler.
+conflict codes and overlapping ownership. Prefer fixed 60 Hz with VRR and
+FreeSync off on both sources for the first comparison. The
+[input plug-in](../research/c1-hdmi-interface-map.md#when-does-hdmi-signal-mode-block-video-notifications)
+can withhold video information when a mode needs the secondary scaler
+and it is unavailable.
 Changing signal format alone does not reopen the default pair trial.
 
 **Capacity check complete.** The [live provider](c1-journal.md#hdmi-receiver-capacity)
@@ -48,7 +51,7 @@ The HDMI plug-in's sub-scaler callback closes as a startup selector lead.
 It returns availability to the input driver. The saved legacy display
 window-mode routines return immediately. A new trial still needs a caller
 that reaches the port-4 video child's role before preparation.
-[Offline checks](../research/c1-hdmi-interface-map.md#does-the-hdmi-plug-ins-sub-scaler-request-select-the-video-childs-role)
+[Driver callback](../research/c1-hdmi-interface-map.md#does-the-hdmi-plug-ins-sub-scaler-request-select-the-video-childs-role) · [Display routines](../research/c1-hdmi-interface-map.md#does-the-legacy-display-setter-change-the-window)
 
 The saved browser's direct URL builder calls gave no window-mode caller.
 One bounded hub-list attempt closed before its query. When the TV is known

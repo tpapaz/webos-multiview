@@ -15,17 +15,20 @@ the same inventory. Actual overlapping grants and two moving HDMI pictures
 remain **unknown**. [Live capacity read](docs/device-tests/c1-journal.md#hdmi-receiver-capacity) ·
 [Offline comparison and decoder correction](docs/research/c1-hdmi-interface-map.md#two-hdmi-receivers-in-the-c1-allocator)
 
-**Managed preload route closed offline.** The [C1 pipeline setter](docs/research/c1-hdmi-interface-map.md#does-the-managed-pipeline-forward-setsink-to-the-hdmi-video-child)
-returns true and saves the command for its own player. Even with the
-managed ID supplied to a fresh video sink and ownership accepted, the
-server sent no command to the video child. Its first request was
-`MAIN_SCALER` × 1 in all five offline cases. The previous SUB result
-relied on a simulated false return.
+**The missing step is delivery to HDMI 4's video child.** The
+[managed pipeline](docs/research/c1-hdmi-interface-map.md#does-the-managed-pipeline-forward-setsink-to-the-hdmi-video-child)
+kept the command for its own player. [Targeting the child ID](docs/research/c1-hdmi-interface-map.md#can-the-app-select-sub0-directly-on-the-video-child)
+cached the command for that child's dependents. Window types, app classes
+and video metadata all left MAIN first. Only the offline controls that
+delivered the command directly to the initialized child produced
+`SUB_SCALER` × 3 first. No app-permitted delivery was established.
 
 **Keep the TV trial parked.** The [frontend resolved HDMI 4](docs/research/c1-hdmi-interface-map.md#hdmi-4-startup-replay)
 in a separate guest. Reopen with evidence of a different app-permitted
 caller that applies the secondary role to the physical HDMI 4 video
-child before it prepares its first request.
+child before it prepares its first request. The [signal-mode check](docs/research/c1-hdmi-interface-map.md#when-does-hdmi-signal-mode-block-video-notifications)
+found a separate restriction for 4K120 and VRR when the secondary scaler
+is unavailable. A hard one-HDMI hardware limit remains unproven.
 [Trial gate](docs/device-tests/current-plan.md#hdmi-4-and-hdmi-1)
 
 ## C1 trial readiness
