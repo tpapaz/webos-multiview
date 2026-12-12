@@ -12,7 +12,7 @@ evidence needed to reopen each parked trial.
 
 ## HDMI 4 and HDMI 1
 
-**Pass condition.** The owner sees different content advancing on both inputs during the same interval. Closing HDMI 4 leaves the laptop on HDMI 1 advancing. After exit the owner confirms normal viewing, sound and remote control.
+**Pass condition.** The owner sees different content advancing on both inputs during the same interval. Closing either pane leaves the other advancing. After exit the owner confirms normal viewing, sound and remote control.
 
 ### HDMI 4 on the secondary scaler
 
@@ -47,18 +47,12 @@ reported four inputs and two video receivers. The [offline replay](../research/c
 retained both assignments in either order. No repeat with active sources
 is needed for these counts.
 
-The HDMI plug-in's sub-scaler callback closes as a startup selector lead.
-It returns availability to the input driver. The saved legacy display
-window-mode routines return immediately. A new trial still needs a caller
-that reaches the port-4 video child's role before preparation.
-[Driver callback](../research/c1-hdmi-interface-map.md#does-the-hdmi-plug-ins-sub-scaler-request-select-the-video-childs-role) · [Display routines](../research/c1-hdmi-interface-map.md#does-the-legacy-display-setter-change-the-window)
-
-The saved browser's direct URL builder calls gave no window-mode caller.
-One bounded hub-list attempt closed before its query. When the TV is known
-reachable, a read of the [Luna hub client list](https://www.webosose.org/docs/tools/commands/ls-monitor/)
-can identify a currently registered display provider. Review its handler
-offline if a provider is observed. A registration by itself does not open
-a scaler trial. [Provider check](../research/c1-hdmi-interface-map.md#does-the-saved-browser-call-the-display-window-mode-setter)
+**Display provider check complete.** The [hub and configuration reads](c1-journal.md#display-providers-on-the-c1)
+and [offline method table](../research/c1-hdmi-interface-map.md#can-the-registered-display-services-select-sub0-before-acquisition)
+give no reason to repeat the lookup or call a display setter. The
+[driver callback](../research/c1-hdmi-interface-map.md#does-the-hdmi-plug-ins-sub-scaler-request-select-the-video-childs-role)
+reports availability. Reopen only for a different implementation or
+an evidenced caller that sets the HDMI child's role in time.
 
 ### Completed attempts
 
@@ -70,6 +64,15 @@ a scaler trial. [Provider check](../research/c1-hdmi-interface-map.md#does-the-s
 ### One remaining native candidate
 
 This alternate placement starts HDMI 1 first, then moves it to make room for HDMI 4.
+
+**Next check is offline.** Work backwards from the
+[connected video handler](../research/c1-hdmi-interface-map.md#move-hdmi-1-to-sub0-before-opening-hdmi-4)
+to a caller the app can use on its own running child. Exclude the
+[failed delivery paths](../research/c1-hdmi-interface-map.md#can-the-app-select-sub0-directly-on-the-video-child).
+If a distinct caller exists, follow the same connector through MAIN release,
+SUB request and reconnection, including rejection. Stop if delivery requires
+injecting a callback or if the caller only changes output bookkeeping.
+No new TV activity follows from this offline check alone.
 
 1. **Parent lifetime prepared and tested offline. Device adapter unresolved.** The [native probe core](../../native/phase2-media-registration/ownership.cpp) holds its Starfish player through playback, stop, close and local teardown. The host fixture supplies the fresh, rejected and uncertain open outcomes. For the C1 the adapter still needs an evidenced app-owned physical port-1 open and a way to distinguish fresh creation from boot-session reuse before touching the logical session. The open reply's ID alone cannot establish this. The applicable frontend and effective port-1 sound path are unresolved. The ARM artifact is a linked core without a launch entry point. Keep the trial parked until the device adapter can meet this contract. [Build and test record](../build.md#hdmi-1-ownership-probe-core) · [Physical branch](../research/c1-hdmi-interface-map.md#can-the-playback-frontend-route-physical-hdmi-1-and-preserve-the-owner)
 2. **Test ownership once if preparation succeeds.** This would be a separately scoped single-input trial. Pass only with a moving laptop picture and one ordered receipt joining the app's fresh parent registration, backend open, port-1 selection, video child's registration and accepted owner reply for that child. Close the owned session while the parent is alive, then release the parent and confirm restoration. A denial, missing join, failed picture or inconclusive cleanup ends this version of the experiment. A repeat needs a named change that addresses the recorded failure.

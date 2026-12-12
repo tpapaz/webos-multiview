@@ -31,16 +31,16 @@ LG OLED C1, firmware 03.53.45. [Trial readiness](../../STATUS.md#c1-trial-readin
 | 23. Follow a managed preload through video ownership and load | With the returned ID supplied to a fresh sink, the [offline guest](c1-hdmi-interface-map.md#can-a-managed-preload-own-the-hdmi-4-video-child) retained the child across a matched load. Only the simulated false pipeline return with early delivery produced SUB first. | Keep parked. Check the missing pipeline setter and identify an app-permitted physical HDMI 4 caller. Repeating the preload option or the ID match alone cannot settle either question. |
 | 24. Replace the simulated setter with the [collected C1 library](../device-tests/c1-journal.md#c1-pipeline-setter-library) | In [five offline cases](c1-hdmi-interface-map.md#does-the-managed-pipeline-forward-setsink-to-the-hdmi-video-child), the setter returned true. The server skipped the owner cache, the child received no private command and its first request was MAIN. | **Close managed preload for child delivery.** The queued command targets the player after load. A different caller must reach the physical HDMI child's role before preparation. |
 | 25. Address the video child itself and check startup options | In [18 offline cases](c1-hdmi-interface-map.md#can-the-app-select-sub0-directly-on-the-video-child), the child ID led to a cache for its own children. Window types, app status and video metadata kept MAIN first. Only three local delivery controls produced SUB first. | **Close these routes.** Require evidence of an app-permitted sender before a new trace. The [26 signal checks](c1-hdmi-interface-map.md#when-does-hdmi-signal-mode-block-video-notifications) narrow future test formats but leave hardware overlap unknown. |
+| 26. Identify the registered display providers | [C1 registrations and hashes](../device-tests/c1-journal.md#display-providers-on-the-c1) matched the saved binaries. The [UTP method table](c1-hdmi-interface-map.md#can-the-registered-display-services-select-sub0-before-acquisition) exposed only `freezeDTV`. Legacy window functions returned immediately and video output consumed a chosen sink. | **Close the display setter lead.** No early selector surfaced. Reconsider the [running-session move](c1-hdmi-interface-map.md#move-hdmi-1-to-sub0-before-opening-hdmi-4) offline only if the app can reach that specific connector. |
 
 The [live capacity check](../device-tests/c1-journal.md#hdmi-receiver-capacity)
 confirmed four inputs and two video receivers for HDMI 4 and 1. Their
 [measured-count replay](c1-hdmi-interface-map.md#replay-with-measured-hdmi-capacity)
 kept both assignments. This closes the inventory question for that pair.
 
-The offline check after stage 18 followed the HDMI driver's sub-scaler message
-to the watcher and back to the input plug-in. It closed this lead as a way
-to select the AV video child's role. The checked legacy display-window
-routines also give no startup role change. [Offline selector checks](c1-hdmi-interface-map.md#does-the-hdmi-plug-ins-sub-scaler-request-select-the-video-childs-role)
+The [HDMI driver callback](c1-hdmi-interface-map.md#does-the-hdmi-plug-ins-sub-scaler-request-select-the-video-childs-role)
+returns scaler availability to the input plug-in. This separate check
+closed that message as a way to select the AV video child's role.
 
 Repeat stock switches with the same monitor are closed. The earlier bounded ResourceManager mapping lookup timed out before authentication. A later, separate read obtained the on-disk C1 resource-manager library and enabled the ownership analysis. [First lookup](../device-tests/archive/c1-hdmi-collection-2026-11-15-to-17.md#resourcemanager-mapping-lookup--connect-timeout) · [Later collection](../device-tests/c1-journal.md#browser-hdmi-1-connector-ownership)
 

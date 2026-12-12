@@ -8,28 +8,24 @@ showed a handoff. HDMI 4 froze while HDMI 1 played and resumed when HDMI 1
 closed. The only pair verified moving together in our app is two local clips.
 [HDMI pair](docs/device-tests/c1-journal.md#browser-hdmi-pair--40-second-retry) · [Local control](docs/device-tests/c1-journal.md#phase-1)
 
-**Verified on C1.** The external-input provider reported four HDMI inputs
-and two video receivers for both HDMI 4 and HDMI 1. Replaying those counts
-offline kept both receiver assignments in either order. The counts describe
-the same inventory. Actual overlapping grants and two moving HDMI pictures
-remain **unknown**. [Live capacity read](docs/device-tests/c1-journal.md#hdmi-receiver-capacity) ·
-[Offline comparison and decoder correction](docs/research/c1-hdmi-interface-map.md#two-hdmi-receivers-in-the-c1-allocator)
+**The display-service check is complete.** None of the
+[registered providers](docs/device-tests/c1-journal.md#display-providers-on-the-c1)
+showed a way for MultiView to put HDMI 4 on `SUB0` before its first scaler
+request. Keep the two-input TV trial parked.
 
-**The missing step is delivery to HDMI 4's video child.** The
-[managed pipeline](docs/research/c1-hdmi-interface-map.md#does-the-managed-pipeline-forward-setsink-to-the-hdmi-video-child)
-kept the command for its own player. [Targeting the child ID](docs/research/c1-hdmi-interface-map.md#can-the-app-select-sub0-directly-on-the-video-child)
-cached the command for that child's dependents. Window types, app classes
-and video metadata all left MAIN first. Only the offline controls that
-delivered the command directly to the initialized child produced
-`SUB_SCALER` × 3 first. No app-permitted delivery was established.
+| Question | Strongest evidence on this C1 |
+|---|---|
+| Can the TV receive both? | **Unknown in hardware.** The [provider reported](docs/device-tests/c1-journal.md#hdmi-receiver-capacity) four ports and two shared video receivers. The [offline allocator](docs/research/c1-hdmi-interface-map.md#two-hdmi-receivers-in-the-c1-allocator) kept both assignments. Simultaneous live grants and motion remain unverified. |
+| Can an HDMI child request SUB first? | **Verified offline.** The [initialized video child](docs/research/c1-hdmi-interface-map.md#hdmi-4-startup-replay) requested `SUB_SCALER` × 3 with an early secondary command. Physical port 4 was resolved separately. |
+| Can our app deliver that command? | **No working route found.** [Managed preload](docs/research/c1-hdmi-interface-map.md#does-the-managed-pipeline-forward-setsink-to-the-hdmi-video-child), [child ID, window options and metadata](docs/research/c1-hdmi-interface-map.md#can-the-app-select-sub0-directly-on-the-video-child) failed. The [display services](docs/research/c1-hdmi-interface-map.md#can-the-registered-display-services-select-sub0-before-acquisition) supplied no early selector. |
+| Would changing the source format solve it? | **Insufficient.** [4K120 and VRR](docs/research/c1-hdmi-interface-map.md#when-does-hdmi-signal-mode-block-video-notifications) can need the secondary scaler. Fixed 4K60 with VRR and FreeSync off passed that check without selecting a role. |
 
-**Keep the TV trial parked.** The [frontend resolved HDMI 4](docs/research/c1-hdmi-interface-map.md#hdmi-4-startup-replay)
-in a separate guest. Reopen with evidence of a different app-permitted
-caller that applies the secondary role to the physical HDMI 4 video
-child before it prepares its first request. The [signal-mode check](docs/research/c1-hdmi-interface-map.md#when-does-hdmi-signal-mode-block-video-notifications)
-found a separate restriction for 4K120 and VRR when the secondary scaler
-is unavailable. A hard one-HDMI hardware limit remains unproven.
-[Trial gate](docs/device-tests/current-plan.md#hdmi-4-and-hdmi-1)
+**Next offline decision.** Check whether an app-permitted call can move
+an already playing, app-owned HDMI connector from MAIN to SUB and release
+MAIN. The [alternate placement](docs/device-tests/current-plan.md#one-remaining-native-candidate)
+would move HDMI 1 first and leave HDMI 4 on MAIN. Stop if no distinct
+caller reaches that child. HDMI 4 on SUB first remains the preferred
+placement if new evidence identifies an early caller.
 
 ## C1 trial readiness
 

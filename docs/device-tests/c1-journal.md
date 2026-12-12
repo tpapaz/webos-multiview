@@ -8,6 +8,41 @@ preparation wording is not current authorization or a replay queue. Current
 permission/bounds live in the [current plan](current-plan.md); interpretation
 corrections and saved-input locations live in the [evidence ledger](../research/c1-hdmi-evidence-ledger.md).
 
+## Display providers on the C1
+
+**2026-12-12, OLED55C14LB, 03.53.45 reference firmware.** Three bounded,
+pinned read-only connections completed and closed. The first
+[hub client list](https://www.webosose.org/docs/tools/commands/ls-monitor/)
+showed `com.webos.service.videooutput` and no exact `com.webos.service.tv.display`
+or `com.webos.service.tv.avblock`. The follow-ups checked alternate names,
+service declarations, executable digests and the UTP display configuration.
+No app launch, service activation, setter, playback or input switch was
+requested. The viewing state was unspecified.
+
+| Registered service | Executable | SHA-256 prefix matching the saved C1 file |
+|---|---|---|
+| `com.webos.service.utp.display` | `/usr/sbin/utp-dvb` | `745ff06f5eef` |
+| `com.webos.service.legacybroadcast.display` | `/usr/sbin/legacy-broadcast-dvb` | `aca6401ce435` |
+| `com.webos.service.videooutput` | `/usr/sbin/videooutputd` | `e3f86a398e68` |
+
+The service-file check covered `Name=` entries in 137 Luna files under
+`/usr/share`, one under `/var` and 74 D-Bus files. No exact
+`com.webos.service.tv.display` appeared. The mock service declared
+`com.webos.service.tv`. The UTP and legacy names above had separate
+registrations. The checks cannot exclude a provider in another state.
+The installed `/etc/palm/utp/services/display.broadcast.json` was 218 bytes.
+[Offline method table and routing conclusion](../research/c1-hdmi-interface-map.md#can-the-registered-display-services-select-sub0-before-acquisition)
+
+Private evidence under `build/phase-2/c1-display-provider-20261212-001/`.
+The original [November lookup](#display-provider-hub-lookup) issued zero queries.
+
+| Collection and receipt | SHA-256 of receipt |
+|---|---|
+| `read.cjs` → `summary.json` | `f975cf50d78091cbe689185e1312f45ece47c2795abc06961fa2ee1c14231c31` |
+| `catalog.cjs` → `catalog.json` | `c4e81fe950c1b9de326f391348933b8a3beba20593d245069e2783dfb0d51369` |
+| `route.cjs` → `route.json` | `c19b1adcdff680d54a91697f04aa59d138e916f9ebd4940f06aa54807b7c2bc7` |
+| `display.broadcast.json` | `99548b829e1a6ece2278e12260bff845b81fec02392fe790dff207d963db57d7` |
+
 ## C1 pipeline setter library
 
 **2026-12-12, OLED55C14LB, 03.53.45 reference firmware.** One pinned
@@ -194,6 +229,8 @@ Private receipts under `build/phase-2/c1-tuner-placement-20261123-001/`
 | `display-registration-summary.json` | `d6ee2fc6c01acf524713783388b587a860ed3bdce30e016659fcb883efe2a67c` |
 
 ## Display provider hub lookup
+
+The [December provider check](#display-providers-on-the-c1) completed this lookup.
 
 2026-11-29 (Athens), C1 OLED55C14LB, 03.53.45. One authorized read-only
 connection attempt closed during setup before the Luna client list ran.

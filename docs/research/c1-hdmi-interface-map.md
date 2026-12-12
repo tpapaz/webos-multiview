@@ -11,6 +11,7 @@ LG OLED C1, firmware 03.53.45. [Current status](../../STATUS.md) · [Device jour
 - [Managed preload and the HDMI video child](#can-a-managed-preload-own-the-hdmi-4-video-child)
 - [Actual pipeline setter and child delivery](#does-the-managed-pipeline-forward-setsink-to-the-hdmi-video-child)
 - [Direct video child selection](#can-the-app-select-sub0-directly-on-the-video-child)
+- [Registered display services and the first scaler request](#can-the-registered-display-services-select-sub0-before-acquisition)
 - [HDMI signal mode and scaler availability](#when-does-hdmi-signal-mode-block-video-notifications)
 - [HDMI 4 and built-in tuner routing](#built-in-tuner-preview)
 - [Two built-in DVB channels](#two-built-in-dvb-channels) and [tested attachment candidates](#dvb-attachment-candidates)
@@ -1551,6 +1552,48 @@ Private command `python -B build/phase-2/c1-hdmi4-signal-gate-20261212-001/signa
 SHA-256 prefixes are `e3a862415f01` for the guest and `3810f707373a` for
 `results.json`.
 
+##### Can the registered display services select SUB0 before acquisition?
+
+**No such path in the checked C1 services, 2026-12-12.** The
+[live registrations and file hashes](../device-tests/c1-journal.md#display-providers-on-the-c1)
+identify three distinct services. The permission entry for
+`com.webos.service.tv.display/setSubWindowMode` in the saved
+`compat.api.json` (lines 3304 and 5454) matched no exact registered
+service in this snapshot. No mapping from that name to either display
+service was established.
+
+| Service under `com.webos.service` | What the matched C1 code does | Consequence for HDMI 4 |
+|---|---|---|
+| `utp.display` | The installed `/etc/palm/utp/services/display.broadcast.json` (lines 2–10) selects `broadcast.bypass`, alias `display`. The reconstructed root method table contains only `freezeDTV`. | No window or sink setter in that table. |
+| `legacybroadcast.display` | All five exported display-window routines in the matched DVB binary return zero immediately. [Addresses](#does-the-legacy-display-setter-change-the-window) | No child selection or role update in those implementations. |
+| `videooutput` | `VideoService::doConnect` looks up the supplied sink at `0x6fd58–0x6fd64`. The SUB name check at `0x6fda4–0x6fdbc` can call `setDualVideo(true)` (`0x652e4`) before output connection at `0x6fdd8–0x6fdea`. | This branch already needs a selected sink. It supplies no early role to the [connector preparing the scaler request](#hdmi-4-control-and-selector). |
+
+**Offline verification.** The saved `utp-dvb.elf` selects the factory for
+`broadcast.bypass` at `0x4857d8–0x4857fe`. The ARM guest constructed
+that service with the factory at `0x48839c`, ran its generator
+(`0x492e2c` → `0x5668d6` → `0x4c44c6`) and read the root method table
+from `Service::get_methods` (`0x4c47a8`). The stock table had one entry
+with callback `0x4934dc`. A synthetic extra name produced a second entry.
+An empty methods array produced no category. We stopped at `0x4c488a`
+before timer setup, without registering on Luna or invoking a display
+method. The saved G4 OLED77G4WUA 03.11.20 root filesystem contains a
+byte-identical display configuration at the same path. Its
+[secondary placement logic](#saved-g4-receiver-and-scaler-comparison)
+is a separate comparison.
+
+The output review reuses the saved `hdmi-videooutput-handler-offline-20261117-001/raw/findings-final.json`
+(`e8649869cd65`, lines 177–182). An already active sink can be disconnected
+and replaced at `0x702cc–0x702e2`. This is consistent with a handoff,
+but the [browser trial](../device-tests/c1-journal.md#browser-hdmi-pair--40-second-retry)
+did not establish its cause. No physical input, live method admission,
+scaler request or grant was tested in this review.
+
+Private replay `python -B build/phase-2/c1-display-provider-20261212-001/offline.py`
+checks all three device receipts, matches the three executable hashes,
+reconstructs the tables and checks the five legacy Thumb bodies.
+SHA-256 prefixes are `b5fdd2024ebb` for the guest and `c5be3c35a56b`
+for `offline.json`. The guest compares reruns against that receipt.
+
 ##### Does the legacy display setter change the window?
 
 **No in the two saved implementations.** The saved policy receipt contains
@@ -1559,10 +1602,10 @@ legacy ATSC (`7d6ed117b10a`) and DVB (`aca6401ce435`) implementations of
 `interface_display_setSubWindowMode` immediately return zero
 (`0x4d92e4`, `0x68f174`). The corresponding sub-window properties and
 dual-window mode exports also immediately return zero
-(`0x4d9374`, `0x68f204`, `0x4d92f4`, `0x68f184`). The earlier bounded
-registration lookup left the Luna service provider unknown. If a saved
-registration or stock caller identifies a different provider, check its
-actual implementation before considering a device call.
+(`0x4d9374`, `0x68f204`, `0x4d92f4`, `0x68f184`). In the
+[registered DVB provider](../device-tests/c1-journal.md#display-providers-on-the-c1),
+`setSubWindowShape` (`0x68f178`) and `getActiveVideoWindow` (`0x68f1d8`)
+have the same four-byte body as the three other window exports.
 [Permission and registration receipt](../device-tests/c1-journal.md#live-tuner-and-secondary-output-read-only-checks)
 
 ##### Does the saved browser call the display window-mode setter?
@@ -1580,12 +1623,9 @@ known HDMI caller at `0x328db32–0x328db36` was present and selects entry
 search covers the saved binary's direct paths through that builder.
 Other callers that construct URLs outside it remain unknown.
 
-Among the saved C1 text files searched, the display name occurred in
-the compatibility policy and tooling that queried it. No retained
-`.service` registration identified its provider. A follow-up attempted
-to read the hub's client list to identify live registration independently
-of filenames. Its connection closed before the list command ran.
-[Provider lookup receipt](../device-tests/c1-journal.md#display-provider-hub-lookup)
+The [first hub lookup](../device-tests/c1-journal.md#display-provider-hub-lookup)
+closed before its query. The [completed provider check](#can-the-registered-display-services-select-sub0-before-acquisition)
+distinguishes the compatibility name from the services actually observed.
 
 ##### Reopen gate for HDMI 4 and the tuner
 
