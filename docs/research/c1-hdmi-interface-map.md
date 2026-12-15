@@ -169,6 +169,71 @@ Under `build/phase-2/c1-hdmi-capacity-20261212-001/`, `replay.py` checks
 the receipt and invokes the original guest. The output `replay.json`
 has SHA-256 `c89479e52e961e7c3dfb4f6bb3b361ba8db9e77b56daeafdf1b6e334ed99e22e`.
 
+### Can HDMI 1 supply live frames while HDMI 4 keeps MAIN?
+
+**Paused after offline checks, 2026-12-15.** On OLED55C14LB firmware
+03.53.45 we looked for an independent feed from HDMI 1 that MultiView
+could draw over the PS5 picture. This would avoid assigning a second
+HDMI child to a display scaler. A [copy of the displayed picture](prior-art.md#hdmi-routing-and-capture-boundaries)
+would only show the PS5 again.
+
+**Why test this.** The saved TV resource manager names
+`SHARE_FOR_VHDMIRX_CAPTURE`, `SHARE_FOR_1EXT_CAPTURE` and
+`SHARE_FOR_1EXT_TRANSMIT_2NDTV`. We tested whether those purposes can
+start a physical input independently of ordinary viewing. The saved
+`tvrm.elf` (`82b6ef471b79`) labels video capture and VTG as values 1
+and 2 in bits 24–31, and 2ndTV as value 2 in the next byte
+(`0x4876c–0x487be`, `0x487ea–0x48858`, purpose strings and enum text).
+
+**Verified in the isolated allocator.** Each of 12 cases started with
+HDMI 4 video on receiver 0. We simulated a second pipeline using the
+[measured counts](#replay-with-measured-hdmi-capacity), video only and
+a zero fixed mask. We compared the new results to the saved ordinary
+4 → 1 receipt. No new ordinary pair trial was needed.
+
+| Second request | Cases | Result during simulation |
+|---|---:|---|
+| Video capture, VTG or 2ndTV alone on HDMI 1 or 4 | 6 | Each returned `-1` before a provider query, with no resources. Only the original row remained. |
+| Each purpose plus ordinary video on HDMI 1 | 3 | Same response, serialized list, conflict code and allocation rows as ordinary video. The second row had `HDMI_INPUT` port 0 and `VHDMIRX` index 1. No extra resource appeared. |
+| Same combinations targeting HDMI 4 again | 3 | Conflict `-999`. Only the second row remained in simulation. No independent pair. |
+
+All cases restored the original allocation on leaving simulation.
+The guest observed both input purpose words at `DIL_TVRM_ReadResourceConfig`
+(`0x561d8`). The HDMI branch checks the low 16 bits (`0x56214`,
+`0x566ba–0x5670a`). Zero here returned no configuration at `0x56516`.
+Adding video selected the existing 32 branch at `0x566de–0x566e2` and
+`0x56a9a`. The caller checked the result at `0x4b5c4`. Other stages could
+still interpret the purpose. This guest tests neither an app's permission
+to submit the combination nor actual delivery of frames.
+
+**Checked separately for a frame source.**
+
+- In [LG's public archive](#what-does-lgs-public-o20-archive-show),
+  `core/de/vsc/hal_vsc_hwrap.h:144–153,190–198,318–322,538` names a
+  capture mode and a frame call with scaler or display output as the
+  location. In the [saved C1 kernel](../device-tests/archive/c1-hdmi-collection-2026-11-15-to-17.md#hdmi20-owner-and-inert-kernel--bounded-read-only-evidence),
+  `hal_vsc_hwrap_capturevideoframe` at file offsets `0x6621e0–0x6621e4`
+  only returns zero. It writes no picture.
+- The kernel's separate VT path has real buffer operations. The reviewed
+  plane setter (`0x670228`) calls VTV and VTG setup at `0x6702bc` and
+  `0x670400`. We found no physical HDMI jack selection in those calls.
+  The saved `videooutput.elf` (`e3f86a398e68`) calls
+  `acquireVtcaptureResource` from `setVideoData` after a 4K HFR PC mode
+  check (`0x4dd82–0x4dd8e`). This reserves a resource for an existing
+  client and supplies no independent port selector there.
+
+**Decision.** Skip these purpose combinations and output-only taps.
+Reopen with evidence of a port-specific live frame producer usable by
+the app without taking MAIN. Physical concurrency remains unknown.
+No live input, frame capture, hardware arbitration or TV connection ran.
+
+**Reproduction.** Run `python -B build/phase-2/c1-hdmi-capture-purpose-20261215-001/capture.py`
+from the repo root. Private script SHA-256 prefix `952e948a6861`,
+matching rerun receipt `capture.json` prefix `68079ca86c89`. Uses the
+[original allocator fixture](#two-hdmi-receivers-in-the-c1-allocator).
+Kernel offsets use `hdmi-hdmi20-owner-trace-20261117-001/raw/kernel.Image`
+(`10adace3603b`) and `kernel-symbols-offsets.json` (`5c457fdffebe`).
+
 ### Where does the separate receiver get its index?
 
 **Verified offline on C1 firmware 03.53.45, 2026-11-22.** The central media resource manager writes the assigned index into the successful `acquireComplete` payload for the registered media connection. For HDMI, look for `state: true` and an entry in `resources` with `resource: "VHDMIRX"` and an explicit nonnegative integer `index`. That number identifies a media resource unit. Attribution to an HDMI jack requires a separate identity match.

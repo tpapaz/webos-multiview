@@ -12,7 +12,9 @@ closed. The only pair verified moving together in our app is two local clips.
 [running HDMI 1 review](docs/research/c1-hdmi-interface-map.md#move-hdmi-1-to-sub0-before-opening-hdmi-4)
 found no app-permitted way to move its video child to `SUB0` and free
 `MAIN` for HDMI 4. Starting HDMI 4 directly on SUB also lacks a caller.
-Neither result establishes a hardware limit.
+The [independent capture review](docs/research/c1-hdmi-interface-map.md#can-hdmi-1-supply-live-frames-while-hdmi-4-keeps-main)
+found no way to obtain HDMI 1 frames using capture or 2ndTV while HDMI 4
+keeps MAIN. These findings do not establish a hardware limit.
 
 | Question | Strongest evidence on this C1 |
 |---|---|
@@ -22,7 +24,8 @@ Neither result establishes a hardware limit.
 | Would changing the source format solve it? | **Insufficient.** [4K120 and VRR](docs/research/c1-hdmi-interface-map.md#when-does-hdmi-signal-mode-block-video-notifications) can need the secondary scaler. Fixed 4K60 with VRR and FreeSync off passed that check without selecting a role. |
 
 **What would change the decision?** Resume offline work if new evidence
-shows how the app can send the secondary command to its own HDMI video child.
+shows how the app can send the secondary command to its own HDMI video child
+or obtain live frames from a specific second port independently of MAIN.
 For a running move, also verify independently that MAIN was released.
 The [tested commands](docs/research/c1-hdmi-interface-map.md#move-hdmi-1-to-sub0-before-opening-hdmi-4)
 never reached the child. Another default switch, holder watch or

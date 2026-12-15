@@ -55,7 +55,10 @@ criteria for either placement.
 | 4. Qualify the target pair | Verify HDMI 1 + HDMI 2 separately before claiming that combination. Keep results specific to the tested ports, signal formats, model and firmware. |
 
 The [C1 readiness table](STATUS.md#c1-trial-readiness) records what can
-reopen a parked route. A different source pairing has its own acceptance
+reopen a parked route. An alternative to milestones 1 and 2 would need
+a verified live frame feed from the second physical port while MAIN stays
+on the first. The [capture and 2ndTV checks](docs/research/c1-hdmi-interface-map.md#can-hdmi-1-supply-live-frames-while-hdmi-4-keeps-main)
+found no such feed. A different source pairing has its own acceptance
 criteria and cannot establish dual-HDMI support.
 
 ## Phase 2 evidence rules
