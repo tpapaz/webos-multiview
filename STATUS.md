@@ -14,7 +14,14 @@ found no app-permitted way to move its video child to `SUB0` and free
 `MAIN` for HDMI 4. Starting HDMI 4 directly on SUB also lacks a caller.
 The [independent capture review](docs/research/c1-hdmi-interface-map.md#can-hdmi-1-supply-live-frames-while-hdmi-4-keeps-main)
 found no way to obtain HDMI 1 frames using capture or 2ndTV while HDMI 4
-keeps MAIN. These findings do not establish a hardware limit.
+keeps MAIN. The [Zoom In replay](docs/research/c1-hdmi-interface-map.md#can-zoom-in-show-hdmi-1-while-hdmi-4-keeps-main)
+kept two receiver rows, but Live Zoom uses the mirror branch in the
+reviewed selector. These findings do not establish a hardware limit.
+
+**Next distinct check.** Determine whether the C1 has a provider for
+`com.webos.service.avf`. Its private compatibility list names
+`setInputSrcPIP`. A physical port selector, independent PiP and access
+for MultiView all remain unverified. No new playback trial is ready.
 
 | Question | Strongest evidence on this C1 |
 |---|---|

@@ -58,7 +58,10 @@ The [C1 readiness table](STATUS.md#c1-trial-readiness) records what can
 reopen a parked route. An alternative to milestones 1 and 2 would need
 a verified live frame feed from the second physical port while MAIN stays
 on the first. The [capture and 2ndTV checks](docs/research/c1-hdmi-interface-map.md#can-hdmi-1-supply-live-frames-while-hdmi-4-keeps-main)
-found no such feed. A different source pairing has its own acceptance
+found no such feed. [Zoom In](docs/research/c1-hdmi-interface-map.md#can-zoom-in-show-hdmi-1-while-hdmi-4-keeps-main)
+uses the mirror branch in the reviewed selector. Investigate independent
+PiP only where a caller can select a second physical input and preserve
+the first picture. A different source pairing has its own acceptance
 criteria and cannot establish dual-HDMI support.
 
 ## Phase 2 evidence rules

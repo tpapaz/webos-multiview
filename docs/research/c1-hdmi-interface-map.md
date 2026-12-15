@@ -3,6 +3,7 @@
 LG OLED C1, firmware 03.53.45. [Current status](../../STATUS.md) · [Device journal](../device-tests/c1-journal.md)
 
 - [Receiver allocation and passive decoding](#independent-second-path-research)
+- [Zoom In, independent PiP and the AVF lead](#can-zoom-in-show-hdmi-1-while-hdmi-4-keeps-main)
 - [HDMI 2 first-scaler assignment](#can-hdmi-2-select-sub0-during-setup)
 - [HDMI 1 ownership and placement](#hdmi-1-ownership-and-secondary-placement)
 - [Moving a running HDMI 1 session](#move-hdmi-1-to-sub0-before-opening-hdmi-4)
@@ -233,6 +234,90 @@ matching rerun receipt `capture.json` prefix `68079ca86c89`. Uses the
 [original allocator fixture](#two-hdmi-receivers-in-the-c1-allocator).
 Kernel offsets use `hdmi-hdmi20-owner-trace-20261117-001/raw/kernel.Image`
 (`10adace3603b`) and `kernel-symbols-offsets.json` (`5c457fdffebe`).
+
+### Can Zoom In show HDMI 1 while HDMI 4 keeps MAIN?
+
+**No working Zoom In route found. OLED55C14LB, 03.53.45, offline
+2026-12-15.** The allocator can retain two receiver rows. The display
+mode selector puts Live Zoom on the mirror branch and ordinary PiP on
+the non-mirror branch. These are separate checks. Neither guest played
+video or observed a MAIN or SUB grant.
+
+**Receiver check.** In `tvrm.elf` (`82b6ef471b79`) the watch formatter
+tests bit 8 at `0x48520–0x48526` and emits `ZoomIn` at
+`0x48614–0x48620`. HDMI purpose 256 has its own configuration at
+`0x566f6–0x566fa` → `0x56b5a`. We supplied it to the
+[isolated allocator](#two-hdmi-receivers-in-the-c1-allocator) with the
+[measured counts](#replay-with-measured-hdmi-capacity) and a zero fixed
+mask. The ordinary pair receipt was the comparison. The
+[capture experiments](#can-hdmi-1-supply-live-frames-while-hdmi-4-keeps-main)
+were not rerun.
+
+| First request | Second request | Guest result |
+|---|---|---|
+| HDMI 4 video (32) | HDMI 1 Zoom In (256) | HDMI 4 retained receiver 0. HDMI 1 got receiver 1 with conflict 0 and the same two resources as ordinary video. |
+| HDMI 4 normal (1), including audio | HDMI 1 Zoom In | Same split. All first-row entries remained unchanged. This first request is a synthetic control. |
+| Empty table | HDMI 1 Zoom In | Receiver 0 without a prior watch. |
+| HDMI 4 video | HDMI 4 Zoom In, separate pipeline | Conflict `-1005`. Only the second row remained. |
+| HDMI 4 video, capacity reduced to one receiver | HDMI 1 Zoom In | Conflict `-1005`. Only the second row remained. |
+| HDMI 4 video | HDMI 1 combined video and Zoom In (288) | No matching configuration. Returned `-1` and kept only the original row. |
+
+Leaving simulation restored the starting rows in all six cases. The
+ordinary C1 HDMI watcher constructs video 32 and audio 64 in
+`libextinput-service.so.1.0.0` (`7e497c76c377`, `0x85bbc–0x85bfe`).
+Supplying 256 in the guest does not establish an app call for it.
+
+**Display check.** In the [saved C1 kernel](../device-tests/archive/c1-hdmi-collection-2026-11-15-to-17.md#hdmi20-owner-and-inert-kernel--bounded-read-only-evidence)
+(`kernel.Image` SHA-256 prefix `10adace3603b`),
+`hal_vsc_hwrap_setsubwinmodeex` saves the mode, connection and memory
+arguments at file offsets `0x662f78–0x662f88`. Mode 1 branches at
+`0x662fd0–0x662fd4`. We ran only its arithmetic in an isolated ARM64
+guest from `0x663088` to just before `0x6630c4`. Static inspection
+shows the result passed to `vp_kwrap_setsubwinmode` at `0x662fec–0x662ff0`.
+No device operations ran.
+
+| Connection | Memory | Selected mode number and inferred name |
+|---|---|---|
+| Mirror (1) | Single (1) | 6 · Magnifier Zoom |
+| Mirror (1) | Multi (2) | 5 · Live Zoom |
+| Non-mirror (2) | Single (1) | 0 · None |
+| Non-mirror (2) | Multi (2) | 1 · PiP |
+
+The numbers are verified. Names come from the [LG O20 archive](#what-does-lgs-public-o20-archive-show),
+`core/de/vsc/hal_vsc_hwrap.h:409–437,546` and
+`include/de_kapi.h:2439–2455`. Exact build equivalence remains unknown.
+The saved C1 VAL SUB connection constructs `(1,2,2)` at
+`0x1e9f6–0x1ea12` (`val-starfish.elf`, `344afde92a52`), consistent
+with ordinary PiP. We did not establish an end-to-end caller from VAL
+to that kernel branch. Neither selection identifies a physical jack.
+
+**Caller checks.** Two saved legacy backend images
+contain `interface_videosinkmanager_connectForLiveZoom` and
+`DASS_ConnectForLiveZoom`. Both just return zero in each saved image
+(`7d6ed117b10a`, `0x4d9410` and `0x4db840`, and `aca6401ce435`,
+`0x68f2a0` and `0x6916d0`). The DVB path manager looks up an existing
+Zoom In unit and copies its ID at `0x57be48–0x57be54`.
+The aspect-ratio zoom calls in `videooutput.elf` (`e3f86a398e68`,
+`0x2b76c–0x2b776`) adjust the input rectangle.
+
+**Separate candidate, AVF.** The saved C1
+`admission-permission-20261112/compat.api.json` (`8d648277fa2f`,
+lines 1537–1538 and 1552–1553) lists `com.webos.service.avf/setInputSrcPIP`,
+`setMainScreen`, `setPIP` and `showPIP`. All 40 AVF entries there are
+private. No implementation or caller for `setInputSrcPIP` was found in
+the saved C1 files. The [display provider survey](../device-tests/c1-journal.md#display-providers-on-the-c1)
+filtered for other names. It cannot establish AVF presence or absence.
+The next distinct question is whether this firmware registers or declares
+an AVF provider. If present, inspect its handler offline for a physical
+port, independent PiP and an app-permitted caller. Skip method calls,
+policy changes and another pair trace. A compatibility entry alone
+cannot justify any of them.
+
+**Reproduction.** Under ignored `build/phase-2/c1-zoom-in-20261215-001/`
+run `python -B zoom.py` and `python -B modes.py`. Both reruns matched.
+SHA-256 prefixes for `zoom.py` and `zoom.json` are `21e00e224ef1` and
+`7cb161cf8572`. For `modes.py` and `modes.json` they are `c92f6516f0a5`
+and `2af2077d0420`. No TV connection, app build or device trial.
 
 ### Where does the separate receiver get its index?
 
