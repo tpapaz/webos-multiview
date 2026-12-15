@@ -4,6 +4,7 @@ LG OLED C1, firmware 03.53.45. [Current status](../../STATUS.md) · [Device jour
 
 - [Receiver allocation and passive decoding](#independent-second-path-research)
 - [Zoom In and independent PiP](#can-zoom-in-show-hdmi-1-while-hdmi-4-keeps-main) · [AVF provider and method check](#can-avf-select-hdmi-1-for-pip)
+- [HDMI display connections and MAIN replacement](#can-a-second-display-connection-keep-hdmi-1-on-sub0)
 - [HDMI 2 first-scaler assignment](#can-hdmi-2-select-sub0-during-setup)
 - [HDMI 1 ownership and placement](#hdmi-1-ownership-and-secondary-placement)
 - [Moving a running HDMI 1 session](#move-hdmi-1-to-sub0-before-opening-hdmi-4)
@@ -339,6 +340,73 @@ the script and `8aef183ce6cd` for the receipt). This supersedes the
 initial local `audit.py` comparison, which compared a tuple with a JSON
 list on reload. Both used the same single TV receipt.
 
+### Can a second display connection keep HDMI 1 on SUB0?
+
+**Candidate, OLED55C14LB firmware 03.53.45, 2026-12-15.** A separate
+display ID kept the SUB0 client marked connected when HDMI 4 took MAIN
+in the offline replay. Reusing the original HDMI 1 ID lost that flag.
+Neither result measures frames, an HDMI child changing role or a scaler
+release. The [external C1 report](prior-art.md#c1-hdmi-and-twitch-follow-up-2026-12-15)
+uses a stream for the second picture. We extended only the display part
+of its sequence with a simulated HDMI 4 takeover.
+
+**What reached the display driver.** We followed ordinary SUB0 connection
+through a different entry from the [Zoom In selector](#can-zoom-in-show-hdmi-1-while-hdmi-4-keeps-main).
+Offsets below refer to the saved images. Names for mode 1 and non-mirror
+come from the LG headers cited there.
+
+| Saved image and location | Observed in the isolated guest |
+|---|---|
+| `videooutput.elf` (`e3f86a398e68`), `doConnect` at `0x6fd58–0x6fdea`, HDMI descriptor at `0x6feee–0x6fef8` | Selects the target sink and calls `setDualVideo(true)` for SUB. In `val-starfish.elf` (`344afde92a52`), `setDualVideo` at `0x1b880–0x1b882` just returns success. |
+| VAL `connect` at `0x1e89c`, `0x1e9f6–0x1ea12`, `0x1e904–0x1e928` | On SUB0, sends property `(1,2,2)` before HDMI input `(3,3,1)`. The HDMI 4 MAIN input is `(3,0,1)`. The middle values are the [observed jack mappings](#what-does-the-native-callers-fixed-port-5-select). |
+| `kernel.Image` (`10adace3603b`), `vsc_set_ext_ctrl` → `vsc_set_sub_mode` at `0x664f18`, `0x66a618`, `0x66a8a8–0x66a8d0` | The non-mirror path sends mode 1 (PiP) and window 1 at `0x66a6dc` and `0x66a6f0`. |
+| Same image, `vsc_set_input` at `0x669fb8`, `0x66a03c`, `0x66a248–0x66a25c` | At the lower call boundary `0x66a0c0`, HDMI 1 on SUB0 produced five words `(1,6,1,3,3)`. HDMI 4 on MAIN produced `(0,6,0,0,0)`. |
+
+These are presentation routes 1 and 0 and hardware ports 3 and 0.
+The [two receiver allocations](#replay-with-measured-hdmi-capacity)
+come from a separate replay. We found no receiver grant ID in these
+display requests that would join the two results.
+
+**Client lifetime.** Registration reads context and app ID and calls
+`addClientInfo` at `0x696f8`. We ran that helper directly. It accepted
+three distinct synthetic IDs and rejected a duplicate. It looks up the
+ID at `0x690d6` and appends a 200-byte client on the spare-capacity path
+at `0x691bc–0x69368`. The [native probe permission map](#tuner-secondary-allocation)
+covers register, connect, disconnect and unregister. Runtime admission
+and ownership of the underlying HDMI session remain unknown.
+
+| Offline case | Result before general notifications |
+|---|---|
+| HDMI 1 MAIN → same ID on SUB0 → HDMI 4 MAIN | Both sinks still named HDMI 1 after the second connection. Replacing MAIN cleared that client's connected flag even though SUB0 still named it. |
+| HDMI 4 MAIN → HDMI 1 directly on SUB0 | Both clients stayed connected. This assumes a ready HDMI 1 source and skips physical startup. |
+| HDMI 1 MAIN → separate inset ID for HDMI 1 on SUB0 → HDMI 4 MAIN | Only the original HDMI 1 client lost its flag. The inset and HDMI 4 stayed connected. No evidence yet that the inset can keep HDMI 1 alive. |
+| Fail the mode call, then in a separate run fail the window call | In each run the later input call succeeded and VAL returned success. The SUB0 record alone cannot prove PiP took effect. |
+| Fail the SUB0 source call | VAL returned failure. SUB0 stayed inactive and the original HDMI 1 client remained on MAIN. |
+
+The service checks the **target** sink at `0x6fdc0–0x6fdc6` and updates
+the sink and client at `0x6ff30–0x6ffa8`. For occupied MAIN it calls
+`doDisconnectVideo` at `0x702d0`, looks up the old MAIN ID at `0x70306`
+and clears that client's flag at `0x70320` without rechecking its current
+sink. This explains the different flags. A later callback or loss of the
+source could change either outcome.
+
+**Next offline decision.** Trace the HDMI child's response to loss of
+MAIN through the existing connector and video-sink teardown paths. Check
+whether the HDMI 1 receiver and its feed can survive independently under
+an app-owned inset, with MAIN_SCALER released and both clients cleanly
+removable. Stop if losing MAIN necessarily stops the source. Skip another
+default switch, display lookup or same-ID trial.
+
+**Reproduction and limits.** In ignored `build/phase-2/c1-pip-reroute-20261215-001/`,
+two runs of `python -B route.py` produced identical `route.json`
+(SHA-256 prefixes `56887257c2c7` and `8dd007e152e3`, respectively).
+The ARM and ARM64 guests used the [saved plane order](../device-tests/archive/c1-hdmi-collection-2026-11-15-to-17.md#val-capability-json--bounded-single-file-collection)
+(`408f13b13d2c`), synthetic clients, sink records and provider objects.
+The replay starts after parsing, models capability checks, library helpers,
+transport and lower hardware returns, and skips subscriber notifications.
+It never ran a live service, allocated a receiver, issued a device call
+or tested an app on the TV.
+
 ### Where does the separate receiver get its index?
 
 **Verified offline on C1 firmware 03.53.45, 2026-11-22.** The central media resource manager writes the assigned index into the successful `acquireComplete` payload for the registered media connection. For HDMI, look for `state: true` and an entry in `resources` with `resource: "VHDMIRX"` and an explicit nonnegative integer `index`. That number identifies a media resource unit. Attribution to an HDMI jack requires a separate identity match.
@@ -542,6 +610,9 @@ trial observed sequential pictures. This helper assessment used saved
 firmware only. [Device result](../device-tests/c1-journal.md#browser-hdmi-pair--40-second-retry)
 
 ### Move HDMI 1 to SUB0 before opening HDMI 4
+
+The [later display replay](#can-a-second-display-connection-keep-hdmi-1-on-sub0)
+tests a separate path downstream of the child and its scaler request.
 
 **Paused after offline review, 2026-12-15.** On OLED55C14LB firmware
 03.53.45, we found no call available to MultiView that moves its playing

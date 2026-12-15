@@ -14,6 +14,13 @@ evidence needed to reopen each parked trial.
 
 **Pass condition.** The owner sees different content advancing on both inputs during the same interval. Closing either pane leaves the other advancing. After exit the owner confirms normal viewing, sound and remote control.
 
+**Separate display client, offline only.** The [display replay](../research/c1-hdmi-interface-map.md#can-a-second-display-connection-keep-hdmi-1-on-sub0)
+showed that SUB0 can name a disconnected client. Skip a same-ID reconnect
+and another pair trace. Before proposing a single-input trial with a
+distinct inset ID, establish app ownership, HDMI 1 feed continuity through
+MAIN release and cleanup of both display records. A successful connect
+or two active sink records cannot satisfy this gate.
+
 **Zoom In and AVF are parked.** The [Zoom In results](../research/c1-hdmi-interface-map.md#can-zoom-in-show-hdmi-1-while-hdmi-4-keeps-main)
 separate mirroring from independent PiP. The [AVF check](../research/c1-hdmi-interface-map.md#can-avf-select-hdmi-1-for-pip)
 found no provider in scope. Skip a repeat lookup or HDMI switch.

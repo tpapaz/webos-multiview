@@ -275,6 +275,47 @@ captures both receiver grants and the second connector's first scaler request.
 The C1 reopening condition still requires that evidence for an app-owned
 HDMI 2 path on 03.53.45. [C1 archive findings](c1-hdmi-interface-map.md#what-does-lgs-public-o20-archive-show) · [Parked HDMI 1 + HDMI 2 design](../device-tests/archive/c1-dual-hdmi-design.md#required-before-a-runnable-proposal)
 
+## C1 HDMI and Twitch follow-up, 2026-12-15
+
+**External report.** João's [webos-tv-enhancer](https://github.com/joaowatanabe/webos-tv-enhancer/blob/9230bc5bbeec8e4717d582cd3d3793dde7372de8/README.md#L41-L56)
+lists OLED48C1PSA, webOS 6.5.3, firmware 03.53.45. Our OLED55C14LB
+has the same firmware version. His [November 21 PiP notes](https://github.com/joaowatanabe/webos-tv-enhancer/blob/9230bc5bbeec8e4717d582cd3d3793dde7372de8/docs/specs/004-pip.md#L8-L24)
+report a game and a Twitch stream with either source in the inset.
+The launcher plays the stream itself. This pairing uses one physical HDMI
+receiver in use. The [source picker](https://github.com/joaowatanabe/webos-tv-enhancer/blob/9230bc5bbeec8e4717d582cd3d3793dde7372de8/app/pip/pip.js#L352-L357)
+explicitly rejects two HDMI inputs. That documents an app restriction.
+It cannot establish a hardware limit.
+
+**Verified in source.** The [HDMI inset path](https://github.com/joaowatanabe/webos-tv-enhancer/blob/9230bc5bbeec8e4717d582cd3d3793dde7372de8/app/system/pip.sh#L92-L123)
+keeps UTP open, selects the requested jack, finds an existing HDMI
+client for the app and connects that context to SUB0 after MAIN starts.
+It fixes `sourcePort` at 3, which matches [our HDMI 1 observation](c1-hdmi-interface-map.md#what-does-the-native-callers-fixed-port-5-select).
+HDMI 4 used 0. This section shows no check for release of MAIN_SCALER.
+We [replayed the display sequence offline](c1-hdmi-interface-map.md#can-a-second-display-connection-keep-hdmi-1-on-sub0).
+We did not run the script or copy upstream code.
+
+**Provenance.** Excluded `tpapaz/webos-multiview` as an external result.
+GitHub lists the [other repository](https://github.com/joaowatanabe/webos-tv-enhancer)
+as a non-fork. Searches of its indexed code and commit messages found no
+`tpapaz` or `webos-multiview` reference. Its [PiP release commit](https://github.com/joaowatanabe/webos-tv-enhancer/commit/9230bc5bbeec8e4717d582cd3d3793dde7372de8)
+describes HDMI plus Twitch. Whether either project informed the other
+before this review remains unknown.
+
+**Other leads.** No simultaneous C1 HDMI pair surfaced in these sources.
+
+- The [AVF catalog](https://github.com/ohmybahgosh/WEBOS-LUNA-SEND-ATLAS/blob/67a7d8d0a28d9733f8650694b9fcc782eb89b233/docs/services/com.webos.service.avf.md#L490-L507)
+  infers the method from a webOS 7 permission list. It adds no handler to the
+  [C1 AVF lookup](c1-hdmi-interface-map.md#can-avf-select-hdmi-1-for-pip).
+  The [Home Launcher preview](https://github.com/mbsintegrations/LG-TV-HA-Home-Launcher/blob/6b7b18cb645f787c017097db3d732dc87eedece1/app/hdmi.js#L5-L17)
+  creates an external video element for one source. The [homebrew PiP request](https://github.com/webosbrew/apps-repo/issues/87)
+  remains a proposal.
+- [r/webos](https://www.reddit.com/r/webos/comments/1xsr6w8/picture_in_picture/)
+  asks about HDMI plus Crunchyroll on a G4. [r/LGOLED](https://www.reddit.com/r/LGOLED/comments/1vxndwd/multi_view_hdmi_x_2/)
+  points to Dual PC Monitor with mixed availability by model.
+  [LG Italy](https://www.lg.com/it/supporto/supporto-prodotto/risoluzione-anomalie/help-library/cs-CT20154005-20152532939115/)
+  describes side-by-side HDMI 1 and 2 for supported webOS 2023 models and
+  wider multi-HDMI combinations from 2024. The article gives no C1 procedure.
+
 ## Physical-input research gaps
 
 | C1 capability | Status | Evidence needed |

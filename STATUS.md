@@ -8,7 +8,17 @@ showed a handoff. HDMI 4 froze while HDMI 1 played and resumed when HDMI 1
 closed. The only pair verified moving together in our app is two local clips.
 [HDMI pair](docs/device-tests/c1-journal.md#browser-hdmi-pair--40-second-retry) · [Local control](docs/device-tests/c1-journal.md#phase-1)
 
-**Native dual-HDMI work is paused on this C1.** The
+**The next step is offline. Keep C1 pair trials paused.** In the
+[display replay](docs/research/c1-hdmi-interface-map.md#can-a-second-display-connection-keep-hdmi-1-on-sub0),
+the driver requested non-mirroring PiP for HDMI 1. Reusing the same display
+ID left it on both windows. Replacing MAIN with HDMI 4 then marked the
+HDMI 1 client disconnected. A separate inset ID kept both clients marked
+connected. Check whether HDMI 1 can keep feeding that inset when its child
+loses MAIN. Neither overlapping grants nor moving pictures were tested.
+The [other C1 project](docs/research/prior-art.md#c1-hdmi-and-twitch-follow-up-2026-12-15)
+reports HDMI plus a Twitch stream and disallows two HDMI selections.
+
+**Changing the HDMI child's role remains blocked.** The
 [running HDMI 1 review](docs/research/c1-hdmi-interface-map.md#move-hdmi-1-to-sub0-before-opening-hdmi-4)
 found no app-permitted way to move its video child to `SUB0` and free
 `MAIN` for HDMI 4. Starting HDMI 4 directly on SUB also lacks a caller.
@@ -31,8 +41,8 @@ to replay. No new playback trial is ready.
 | Can our app deliver that command? | **No working route found.** [Managed preload](docs/research/c1-hdmi-interface-map.md#does-the-managed-pipeline-forward-setsink-to-the-hdmi-video-child), [child ID, window options and metadata](docs/research/c1-hdmi-interface-map.md#can-the-app-select-sub0-directly-on-the-video-child) failed. The [display services](docs/research/c1-hdmi-interface-map.md#can-the-registered-display-services-select-sub0-before-acquisition) supplied no early selector. |
 | Would changing the source format solve it? | **Insufficient.** [4K120 and VRR](docs/research/c1-hdmi-interface-map.md#when-does-hdmi-signal-mode-block-video-notifications) can need the secondary scaler. Fixed 4K60 with VRR and FreeSync off passed that check without selecting a role. |
 
-**What would change the decision?** Resume offline work if new evidence
-shows how the app can send the secondary command to its own HDMI video child
+**What would change the decision?** Show how the app can send the
+secondary command to its own HDMI video child
 or obtain live frames from a specific second port independently of MAIN.
 For a running move, also verify independently that MAIN was released.
 The [tested commands](docs/research/c1-hdmi-interface-map.md#move-hdmi-1-to-sub0-before-opening-hdmi-4)

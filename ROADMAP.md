@@ -49,7 +49,7 @@ criteria for either placement.
 
 | Milestone | Evidence needed to advance |
 |---|---|
-| 1. Establish app control offline | **Paused on C1.** Neither [HDMI 4 on SUB at startup](docs/device-tests/current-plan.md#hdmi-4-on-the-secondary-scaler) nor [moving HDMI 1 after startup](docs/device-tests/current-plan.md#hdmi-1-move-after-startup) has a verified app-permitted caller. Resume with evidence that a different caller reaches the physical video child for one route. |
+| 1. Establish app control offline | Check whether a [separate display client](docs/research/c1-hdmi-interface-map.md#can-a-second-display-connection-keep-hdmi-1-on-sub0) can retain the HDMI 1 feed through MAIN release. Direct [HDMI 4 startup on SUB](docs/device-tests/current-plan.md#hdmi-4-on-the-secondary-scaler) and [moving the HDMI 1 child](docs/device-tests/current-plan.md#hdmi-1-move-after-startup) still lack an app-permitted caller. |
 | 2. Prove one physical source on SUB | In a separately authorized single-input trial, match the session, child and grant. Require visible motion on `SUB0`, `MAIN` free and clean restoration. A move must release the original MAIN allocation. |
 | 3. Prove two physical sources together | Only after milestone 2, add the other input on MAIN. Verify overlapping receiver grants, distinct video paths, independent motion and continued playback when either pane closes. [Trial criteria](docs/device-tests/current-plan.md#hdmi-4-and-hdmi-1) |
 | 4. Qualify the target pair | Verify HDMI 1 + HDMI 2 separately before claiming that combination. Keep results specific to the tested ports, signal formats, model and firmware. |
