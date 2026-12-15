@@ -3,7 +3,7 @@
 LG OLED C1, firmware 03.53.45. [Current status](../../STATUS.md) · [Device journal](../device-tests/c1-journal.md)
 
 - [Receiver allocation and passive decoding](#independent-second-path-research)
-- [Zoom In, independent PiP and the AVF lead](#can-zoom-in-show-hdmi-1-while-hdmi-4-keeps-main)
+- [Zoom In and independent PiP](#can-zoom-in-show-hdmi-1-while-hdmi-4-keeps-main) · [AVF provider and method check](#can-avf-select-hdmi-1-for-pip)
 - [HDMI 2 first-scaler assignment](#can-hdmi-2-select-sub0-during-setup)
 - [HDMI 1 ownership and placement](#hdmi-1-ownership-and-secondary-placement)
 - [Moving a running HDMI 1 session](#move-hdmi-1-to-sub0-before-opening-hdmi-4)
@@ -300,24 +300,44 @@ Zoom In unit and copies its ID at `0x57be48–0x57be54`.
 The aspect-ratio zoom calls in `videooutput.elf` (`e3f86a398e68`,
 `0x2b76c–0x2b776`) adjust the input rectangle.
 
-**Separate candidate, AVF.** The saved C1
-`admission-permission-20261112/compat.api.json` (`8d648277fa2f`,
-lines 1537–1538 and 1552–1553) lists `com.webos.service.avf/setInputSrcPIP`,
-`setMainScreen`, `setPIP` and `showPIP`. All 40 AVF entries there are
-private. No implementation or caller for `setInputSrcPIP` was found in
-the saved C1 files. The [display provider survey](../device-tests/c1-journal.md#display-providers-on-the-c1)
-filtered for other names. It cannot establish AVF presence or absence.
-The next distinct question is whether this firmware registers or declares
-an AVF provider. If present, inspect its handler offline for a physical
-port, independent PiP and an app-permitted caller. Skip method calls,
-policy changes and another pair trace. A compatibility entry alone
-cannot justify any of them.
+The [AVF check](#can-avf-select-hdmi-1-for-pip) follows the separate
+question of whether the app can pick an independent PiP source.
 
 **Reproduction.** Under ignored `build/phase-2/c1-zoom-in-20261215-001/`
 run `python -B zoom.py` and `python -B modes.py`. Both reruns matched.
 SHA-256 prefixes for `zoom.py` and `zoom.json` are `21e00e224ef1` and
 `7cb161cf8572`. For `modes.py` and `modes.json` they are `c92f6516f0a5`
 and `2af2077d0420`. No TV connection, app build or device trial.
+
+### Can AVF select HDMI 1 for PiP?
+
+**Parked on OLED55C14LB, firmware 03.53.45, 2026-12-15.** The
+[AVF lookup](../device-tests/c1-journal.md#avf-provider-lookup) found no
+running or declared provider in scope. The earlier display survey had
+filtered for different names. Neither HDMI source needed to be active
+to check the declarations.
+
+| Evidence checked offline | Result |
+|---|---|
+| C1 `admission-permission-20261112/compat.api.json` (`8d648277fa2f`, lines 1537–1538 and 1552–1553) | `setInputSrcPIP` occurs once under `com.webos.service.avf`. All 40 AVF entries are private. The list identifies no implementation, input argument or permission for MultiView. |
+| [Saved ARM inventory](#move-hdmi-1-to-sub0-before-opening-hdmi-4) | Checked 114 distinct images including local build outputs, with digest verification. No case-insensitive ASCII or UTF-16 LE/BE match for the service, `setInputSrcPIP`, `InputSrcPIP`, `input_src_pip`, `inputSourcePIP` or `pipInputSrc`. Longer names such as `setPipeline`, `SetPIPMode` and `SetPipMask` accounted for the short ASCII `setPIP` matches. |
+| [Previously verified C1 display providers](#can-the-registered-display-services-select-sub0-before-acquisition) | The scan included the hash-matched UTP, legacy DVB and video-output images. The saved UTP display table contained only `freezeDTV`. The scan found known `freezeDTV`, `setDisplayWindow` and `setPipHotkey` strings as controls. |
+
+**Decision.** There is no identified handler to replay. Physical HDMI
+selection, a second picture while HDMI 4 retains MAIN, and app access
+remain unverified. Missing images, dynamically built names and other
+registrations remain possible. Reopen for a concrete C1 provider, alias
+mapping or working caller. Skip another identical lookup, default switch
+or pair trace. No conclusion about a hardware limit follows.
+
+**Offline reproduction.** In ignored `build/phase-2/c1-avf-provider-20261215-001/`,
+`node selectors.cjs` exercised the saved filters with synthetic live and
+multi-name declaration matches, a near match and missing controls.
+`python -B verify.py` checked the saved receipt and image inventory.
+The rerun matched `verified.json` (SHA-256 prefixes `435e50cc5458` for
+the script and `8aef183ce6cd` for the receipt). This supersedes the
+initial local `audit.py` comparison, which compared a tuple with a JSON
+list on reload. Both used the same single TV receipt.
 
 ### Where does the separate receiver get its index?
 

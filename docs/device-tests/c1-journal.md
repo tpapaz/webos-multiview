@@ -8,6 +8,33 @@ preparation wording is not current authorization or a replay queue. Current
 permission/bounds live in the [current plan](current-plan.md); interpretation
 corrections and saved-input locations live in the [evidence ledger](../research/c1-hdmi-evidence-ledger.md).
 
+## AVF provider lookup
+
+**2026-12-15, OLED55C14LB, 03.53.45 reference firmware.** The owner
+reported both HDMI sources idle. One pinned read-only connection completed
+one bounded lookup and closed. The hub client list returned successfully.
+No `com.webos.service.avf` registration or matching `Name=` entry appeared.
+`com.webos.service.videooutput` appeared in both checks as a positive control.
+
+| Declaration directory | Service files examined |
+|---|---:|
+| `/usr/share/luna-service2/services.d` | 137 |
+| `/var/luna-service2/services.d` | 1 |
+| `/usr/share/dbus-1/services` | 74 |
+
+The other three paths checked were absent (`/etc/palm/services`,
+`/usr/share/luna-service2/services`, `/etc/luna-service2/services.d`).
+The filters also checked service name components `avfservice`, `livezoom`,
+`magiczoom` and `myzoom`. No matches appeared. No service activation,
+AVF call, app launch, input switch or playback was requested. This
+snapshot cannot rule out a provider under another name or in another state.
+
+Private files in `build/phase-2/c1-avf-provider-20261215-001/` have SHA-256
+`0e89b26296f80f66317effb96ac4c15e94a578fb086778b38eda5beb7e18fab8`
+for `read.cjs` and
+`5f89dc63283ec25f18616fa9d8cd391a54b11b408bb40303cee32ca87a62a396`
+for `lookup.json`. [Offline check and decision](../research/c1-hdmi-interface-map.md#can-avf-select-hdmi-1-for-pip)
+
 ## Display providers on the C1
 
 **2026-12-12, OLED55C14LB, 03.53.45 reference firmware.** Three bounded,

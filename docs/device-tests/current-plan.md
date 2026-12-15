@@ -14,13 +14,12 @@ evidence needed to reopen each parked trial.
 
 **Pass condition.** The owner sees different content advancing on both inputs during the same interval. Closing either pane leaves the other advancing. After exit the owner confirms normal viewing, sound and remote control.
 
-**Zoom In is parked.** The [offline results](../research/c1-hdmi-interface-map.md#can-zoom-in-show-hdmi-1-while-hdmi-4-keeps-main)
-separate mirroring from independent PiP. A future read-only check can
-look specifically for an AVF registration and service declaration without
-starting the service or switching inputs. If a provider exists, inspect
-the saved implementation offline before considering any playback test.
-If neither lookup identifies a provider, stop there. A missing running
-registration alone cannot rule out a service started on demand.
+**Zoom In and AVF are parked.** The [Zoom In results](../research/c1-hdmi-interface-map.md#can-zoom-in-show-hdmi-1-while-hdmi-4-keeps-main)
+separate mirroring from independent PiP. The [AVF check](../research/c1-hdmi-interface-map.md#can-avf-select-hdmi-1-for-pip)
+found no provider in scope. Skip a repeat lookup or HDMI switch.
+Resume offline if a C1 provider, alias mapping or working caller emerges.
+Verify that it can select a physical PiP source while preserving MAIN
+and that MultiView can use it before considering a trial.
 
 ### HDMI 4 on the secondary scaler
 

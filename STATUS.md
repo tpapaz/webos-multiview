@@ -18,10 +18,11 @@ keeps MAIN. The [Zoom In replay](docs/research/c1-hdmi-interface-map.md#can-zoom
 kept two receiver rows, but Live Zoom uses the mirror branch in the
 reviewed selector. These findings do not establish a hardware limit.
 
-**Next distinct check.** Determine whether the C1 has a provider for
-`com.webos.service.avf`. Its private compatibility list names
-`setInputSrcPIP`. A physical port selector, independent PiP and access
-for MultiView all remain unverified. No new playback trial is ready.
+**AVF is parked.** The [C1 lookup](docs/device-tests/c1-journal.md#avf-provider-lookup)
+found no AVF registration or declaration in 212 service files. The
+[offline check](docs/research/c1-hdmi-interface-map.md#can-avf-select-hdmi-1-for-pip)
+found `setInputSrcPIP` in the private compatibility list and no handler
+to replay. No new playback trial is ready.
 
 | Question | Strongest evidence on this C1 |
 |---|---|
