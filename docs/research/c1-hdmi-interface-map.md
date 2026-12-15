@@ -5,6 +5,7 @@ LG OLED C1, firmware 03.53.45. [Current status](../../STATUS.md) · [Device jour
 - [Receiver allocation and passive decoding](#independent-second-path-research)
 - [HDMI 2 first-scaler assignment](#can-hdmi-2-select-sub0-during-setup)
 - [HDMI 1 ownership and placement](#hdmi-1-ownership-and-secondary-placement)
+- [Moving a running HDMI 1 session](#move-hdmi-1-to-sub0-before-opening-hdmi-4)
 - [HDMI 4 startup replay](#hdmi-4-startup-replay)
 - [Registered parent and cached secondary command](#registered-parent-and-cached-secondary-command)
 - [C1 media client and pipeline manager](#can-the-c1-media-client-prime-the-hdmi-4-parent)
@@ -372,23 +373,65 @@ firmware only. [Device result](../device-tests/c1-journal.md#browser-hdmi-pair--
 
 ### Move HDMI 1 to SUB0 before opening HDMI 4
 
-**Candidate for HDMI 1 + HDMI 4: move the first input after it starts.**
-Start laptop HDMI 1 alone on the ordinary route. A native component that owns
-that session could then request secondary video for its existing connector.
-On C1 03.53.45 the normal-window branch of `libav-connector.so.1` handles
-an already-connected sink: disconnect at `0x19b8c`, retained-resource release
-when applicable at `0x19dde`, and type update at `0x19bd8`. The selector
-attempts reconnection at `0x1d0ca`. A brief interruption of HDMI 1 during
-this move is possible. HDMI 4 would only be opened after evidence that the
-laptop is moving again on `SUB0` and its former `MAIN` binding is clear.
-The second input could then use the default route with no pre-play selector.
+**Paused after offline review, 2026-12-15.** On OLED55C14LB firmware
+03.53.45, we found no call available to MultiView that moves its playing
+HDMI 1 child to `SUB0` and frees MAIN. The [browser pair](../../apps/phase2-hdmi-pair/pair.js#L84)
+opens an external video element. The [native control](../../native/phase2-hdmi-picture/session.cpp#L50-L53)
+uses UTP open, switch, stop and close. In the [HDMI 1 receipt](#where-does-the-hdmi-video-connector-get-its-owner)
+the same video child that requested MAIN had its proposed owner rejected.
+The [stock capture](../device-tests/c1-journal.md#hdmi-1-selected-with-the-lg-remote) also showed rejection.
+Neither establishes an app-owned handle to the running video connector.
 
-The first decision is whether an app can address just its own running HDMI 1
-connector and observe its completed move. The setter reply alone cannot
-answer it. If that one-input gate passes, simultaneous receiver eligibility
-and sustained distinct motion still need a two-input test. This is an
-offline design candidate. The [previous pair trial](../device-tests/c1-journal.md#browser-hdmi-pair--40-second-retry)
-used default routing for both elements.
+**Working back from the move.** In `libav-connector.so.1` (`c7cffeb1437f`),
+the normal-window branch at `0x1a516` comes from `changeSink`, called by
+`_setSink` at `0x1d20c`. Both immediate and queued setters lead there
+(`0x1d6e4`, `0x1d7a4`). In `libav-proxy.so.1` (`bcbd9740e258`),
+`AVProxy::setSink` calls the connector at `0x5ebc`. Its in-library
+caller is the private command callback (`0x6c6c–0x6c92`).
+
+| Possible way to reach the running child | What the saved C1 code showed |
+|---|---|
+| An additional server sender | In `media-server.elf` (`1f3a45553139`), the two identified PC-relative uses of `/privateCommand` at `0x758f0` were the existing setter (`0x49072–0x4907e`, send `0x49170`) and owner replay (`0x4b9dc–0x4b9e4`, send `0x4ba04`). The [direct child ID](#can-the-app-select-sub0-directly-on-the-video-child) and [managed player](#does-the-managed-pipeline-forward-setsink-to-the-hdmi-video-child) delivery failures still apply. |
+| A local proxy setter | Among the scanned imports, only Starfish and `libav-proxy-wrapper.so.1` imported `AVProxy::setSink`. Starfish targets its own proxy. The wrapper (`ff0f304e0a26`) records a locally created proxy by handle (`0x4a52`, `0x4ada–0x4b02`). Its setter looks up the handle at `0x3938` before calling the proxy at `0x3974`. The HDMI `video-sink.elf` (`61fcee10303e`) constructs its own proxy without importing this setter. |
+| Render mode | The saved SDL library (`d3358bab53`) names `AVProxySetRenderMode`. The wrapper at `0x38b8` and both C++ proxy overloads at `0x6a84` and `0x6aa4` log and return without changing the sink. |
+
+**Nine offline checks.** An isolated ARM guest used a synthetic registered
+`avconnector`, modeled connected flags and no managed player row for
+the child. It ran the saved client, server and manager routines with
+in-memory message delivery. These checks assume the message reached its
+handler. They establish no additional [app permissions](../device-tests/c1-journal.md#hdmi-4-secondary-selector-read-only-check).
+
+| Checks | Outcome |
+|---|---|
+| Four level commands | `upSubLevel(4)`, `downSubLevel(1)` and `resetSubLevel` succeeded. The resource record's level went 0 → 4 → 3 → 0. Only byte +20 changed in the 428 bytes compared. The video role at +60 stayed 2 (MAIN). The missing-ID control returned false. |
+| Two server commands | `setProperty` with the secondary JSON and `setWindowId` reached the pipeline manager for the child ID. Both lookups missed and the server returned false. All six commands together produced zero private messages and zero connector requests. |
+| Three wrapper lookups | With one synthetic handle registered in one copy of the wrapper, `getAVProxy` (`0x45e0` → `0x3674`) resolved it locally. A second isolated copy missed the same handle. Supplying the child ID as text also missed. |
+
+The level writes in `libresource_mgr.so.1.0.0` (`241500b9b1ad`) at
+`0x119d8`, `0x11ba0` and `0x11d40` address tree node +60, equivalent to
+**resource record +20**. The video role is on a different object.
+The property and window calls at `0x42b02` and `0x49a26` reached
+`libums_pipeline_mgr.so.1` (`afb6530e2b08`, `0x181a4`, `0x182d8`,
+miss at `0x2454e`).
+
+**Why MAIN release remains unknown.** Static review shows separate video
+and surface disconnect calls (`0x19b8c`, `0x19ce2`). With a nonempty
+release list the handler calls the resource client at `0x19dde`, then
+overwrites the return register at `0x19de2`. Local state cleanup
+(`0x19dee–0x19e10`) and the role write (`0x19bd8`) do not verify a
+server release. The selector can try to reconnect at `0x1d0ca`.
+We stopped at the missing caller without injecting a private callback.
+No actual MAIN release, SUB request, rejection during a move, grant or
+picture was observed. This leaves dual-HDMI hardware support unknown.
+
+**Reproduction.** From the repo root, run `python -B` on each script under
+`build/phase-2/c1-hdmi1-running-move-20261215-001/`. Both reruns matched.
+SHA-256 prefixes are listed below.
+
+| Script | Receipt | Coverage |
+|---|---|---|
+| `audit.py` · `37ef15b5872c` | `audit.json` · `b82003066dcd` | 114 distinct saved little-endian ARM32 images including build outputs, excluding G4 and tool dependencies. Selected imports, literals, direct branches and nearby Thumb PC-relative references. Indirect calls and dynamically built names may be absent from this scan. |
+| `replay.py` · `fdbae9a73d41` | `replay.json` · `caf2864856b9` | Four resource-level cases, two pipeline lookups and three handle lookups. No bus, physical source, device connection or live resource grant. |
 
 **Candidate observation for the move.** In the saved C1 `videooutput.elf`,
 `VideoService::getStatus` calls `buildStatus` at `0x6c25a`. That builder

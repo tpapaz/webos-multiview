@@ -27,11 +27,12 @@ Before preparing an experiment, read the [device plan](device-tests/current-plan
 
 For the current pair, follow the [app's observed handoff](device-tests/c1-journal.md#browser-hdmi-pair--40-second-retry),
 the [stock PS5 scaler measurement](device-tests/c1-journal.md#current-scaler-holder-status),
-the [direct child tests](research/c1-hdmi-interface-map.md#can-the-app-select-sub0-directly-on-the-video-child)
-and the [display provider result](research/c1-hdmi-interface-map.md#can-the-registered-display-services-select-sub0-before-acquisition).
+the [direct child tests](research/c1-hdmi-interface-map.md#can-the-app-select-sub0-directly-on-the-video-child),
+the [display provider result](research/c1-hdmi-interface-map.md#can-the-registered-display-services-select-sub0-before-acquisition)
+and the [running HDMI 1 decision](research/c1-hdmi-interface-map.md#move-hdmi-1-to-sub0-before-opening-hdmi-4).
 The [Phase 2 milestones](../ROADMAP.md#phase-2-route-to-two-pictures) and
-[current plan](device-tests/current-plan.md#hdmi-4-and-hdmi-1) separate
-the next offline check from the conditions for another TV trial.
+[current plan](device-tests/current-plan.md#hdmi-4-and-hdmi-1) specify
+what would reopen either native placement.
 
 ## Keeping the record current
 

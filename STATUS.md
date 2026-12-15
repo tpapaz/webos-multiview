@@ -1,6 +1,6 @@
 # Current status
 
-LG OLED55C14LB · firmware 03.53.45 · updated 2026-12-12.
+LG OLED55C14LB · firmware 03.53.45 · updated 2026-12-15.
 [Research history](docs/research/c1-hdmi-evidence-ledger.md#research-history) · [Roadmap](ROADMAP.md) · [Device procedure](docs/device-tests/current-plan.md)
 
 **The app can show HDMI 4 and HDMI 1 individually.** The in-app pair trial
@@ -8,10 +8,11 @@ showed a handoff. HDMI 4 froze while HDMI 1 played and resumed when HDMI 1
 closed. The only pair verified moving together in our app is two local clips.
 [HDMI pair](docs/device-tests/c1-journal.md#browser-hdmi-pair--40-second-retry) · [Local control](docs/device-tests/c1-journal.md#phase-1)
 
-**The display-service check is complete.** None of the
-[registered providers](docs/device-tests/c1-journal.md#display-providers-on-the-c1)
-showed a way for MultiView to put HDMI 4 on `SUB0` before its first scaler
-request. Keep the two-input TV trial parked.
+**Native dual-HDMI work is paused on this C1.** The
+[running HDMI 1 review](docs/research/c1-hdmi-interface-map.md#move-hdmi-1-to-sub0-before-opening-hdmi-4)
+found no app-permitted way to move its video child to `SUB0` and free
+`MAIN` for HDMI 4. Starting HDMI 4 directly on SUB also lacks a caller.
+Neither result establishes a hardware limit.
 
 | Question | Strongest evidence on this C1 |
 |---|---|
@@ -20,12 +21,12 @@ request. Keep the two-input TV trial parked.
 | Can our app deliver that command? | **No working route found.** [Managed preload](docs/research/c1-hdmi-interface-map.md#does-the-managed-pipeline-forward-setsink-to-the-hdmi-video-child), [child ID, window options and metadata](docs/research/c1-hdmi-interface-map.md#can-the-app-select-sub0-directly-on-the-video-child) failed. The [display services](docs/research/c1-hdmi-interface-map.md#can-the-registered-display-services-select-sub0-before-acquisition) supplied no early selector. |
 | Would changing the source format solve it? | **Insufficient.** [4K120 and VRR](docs/research/c1-hdmi-interface-map.md#when-does-hdmi-signal-mode-block-video-notifications) can need the secondary scaler. Fixed 4K60 with VRR and FreeSync off passed that check without selecting a role. |
 
-**Next offline decision.** Check whether an app-permitted call can move
-an already playing, app-owned HDMI connector from MAIN to SUB and release
-MAIN. The [alternate placement](docs/device-tests/current-plan.md#one-remaining-native-candidate)
-would move HDMI 1 first and leave HDMI 4 on MAIN. Stop if no distinct
-caller reaches that child. HDMI 4 on SUB first remains the preferred
-placement if new evidence identifies an early caller.
+**What would change the decision?** Resume offline work if new evidence
+shows how the app can send the secondary command to its own HDMI video child.
+For a running move, also verify independently that MAIN was released.
+The [tested commands](docs/research/c1-hdmi-interface-map.md#move-hdmi-1-to-sub0-before-opening-hdmi-4)
+never reached the child. Another default switch, holder watch or
+display-provider lookup would leave that question unchanged.
 
 ## C1 trial readiness
 
@@ -35,7 +36,7 @@ evidence that would justify reopening that route.
 | Route | Result and reopening condition |
 |---|---|
 | HDMI 1 + HDMI 2 | Native pair design paused before a two-input launch. Verify HDMI 2 can acquire its own receiver and select the secondary scaler before its first scaler request. [Parked design](docs/device-tests/archive/c1-dual-hdmi-design.md) |
-| HDMI 4 + HDMI 1 | The app played both inputs in turn. For HDMI 4 on SUB and HDMI 1 on MAIN, identify an app-accessible caller that sets the physical port-4 video child's secondary role before its first request. For the reverse placement, the port-1 open still needs proof of fresh ownership. [HDMI 4 selector](docs/research/c1-hdmi-interface-map.md#hdmi-4-control-and-selector) · [HDMI 1 ownership](docs/research/c1-hdmi-interface-map.md#does-the-port-1-open-reply-establish-a-fresh-session) |
+| HDMI 4 + HDMI 1 | Both placements paused. For [HDMI 4 on SUB first](docs/device-tests/current-plan.md#hdmi-4-on-the-secondary-scaler), a caller must apply the secondary role before preparation. For [HDMI 1 moving to SUB](docs/device-tests/current-plan.md#hdmi-1-move-after-startup), establish fresh ownership and targeted delivery to the running child, then verify MAIN release. |
 | HDMI 4 + built-in tuner | The tuner replaced HDMI 4 in browser probe 0.1.5. Verify an app-owned secondary scaler at startup, or show that moving the first source to `SUB0` frees `MAIN` before the second starts. [Device result](docs/device-tests/c1-journal.md#hdmi-4-and-live-tuner-playback) · [Secondary allocation](docs/research/c1-hdmi-interface-map.md#tuner-secondary-allocation) |
 | Two built-in TV channels | The paired offline checks preserved the first allocation and yielded no second decoder grant. Identify an app-owned path that attaches the second service's demux to the tuned front end and acquires its own decoder and output. [DVB attachment checks](docs/research/c1-hdmi-interface-map.md#dvb-attachment-candidates) |
 | HDMI 4 + silent local clip | Native 0.1.13 passed its idle lifecycle check. The playback preflight found zero coverage for the four HDMI methods. This local-media control is deferred. [Device result](docs/device-tests/c1-journal.md#hdmi-4-and-silent-clip-playback-preflight) |

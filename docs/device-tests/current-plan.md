@@ -61,18 +61,17 @@ an evidenced caller that sets the HDMI child's role in time.
 - **Receiver monitoring, closed for this decision.** The original reconnect decoder checked the wrong resource type. Its receipt lacks the list needed to recover an index. The later bounded window retained no reportable completion. Even an indexed grant alone would not give the app control of the video child. [Receipts](c1-journal.md#stock-hdmi-1-receiver-grant-window) · [Decoder and completed procedure](../research/c1-receiver-decoder.md)
 - **Other selectors, parked.** The stock Starfish caller selects fixed port 5. The reviewed window and pin handlers supply no ownership attachment. Output capture samples the selected picture. HDMI 2 has its own parked design. Reopen any of these only with evidence of a different physical-input or ownership mechanism. [Caller findings](../research/c1-hdmi-interface-map.md#what-does-the-native-callers-fixed-port-5-select) · [Capture review](../research/prior-art.md) · [HDMI 2 design](archive/c1-dual-hdmi-design.md)
 
-### One remaining native candidate
+### HDMI 1 move after startup
 
 This alternate placement starts HDMI 1 first, then moves it to make room for HDMI 4.
 
-**Next check is offline.** Work backwards from the
-[connected video handler](../research/c1-hdmi-interface-map.md#move-hdmi-1-to-sub0-before-opening-hdmi-4)
-to a caller the app can use on its own running child. Exclude the
-[failed delivery paths](../research/c1-hdmi-interface-map.md#can-the-app-select-sub0-directly-on-the-video-child).
-If a distinct caller exists, follow the same connector through MAIN release,
-SUB request and reconnection, including rejection. Stop if delivery requires
-injecting a callback or if the caller only changes output bookkeeping.
-No new TV activity follows from this offline check alone.
+**Paused.** The [offline caller review](../research/c1-hdmi-interface-map.md#move-hdmi-1-to-sub0-before-opening-hdmi-4)
+found no permitted sender. Skip repeated level, property, window-ID and
+local handle experiments. Resume only if new evidence identifies a
+distinct app call that reaches the owned, running HDMI video child.
+First follow it offline through MAIN release, SUB request and reconnection,
+including rejection. A change to a local role or output record cannot
+confirm release. The following steps remain conditional on that evidence.
 
 1. **Parent lifetime prepared and tested offline. Device adapter unresolved.** The [native probe core](../../native/phase2-media-registration/ownership.cpp) holds its Starfish player through playback, stop, close and local teardown. The host fixture supplies the fresh, rejected and uncertain open outcomes. For the C1 the adapter still needs an evidenced app-owned physical port-1 open and a way to distinguish fresh creation from boot-session reuse before touching the logical session. The open reply's ID alone cannot establish this. The applicable frontend and effective port-1 sound path are unresolved. The ARM artifact is a linked core without a launch entry point. Keep the trial parked until the device adapter can meet this contract. [Build and test record](../build.md#hdmi-1-ownership-probe-core) · [Physical branch](../research/c1-hdmi-interface-map.md#can-the-playback-frontend-route-physical-hdmi-1-and-preserve-the-owner)
 2. **Test ownership once if preparation succeeds.** This would be a separately scoped single-input trial. Pass only with a moving laptop picture and one ordered receipt joining the app's fresh parent registration, backend open, port-1 selection, video child's registration and accepted owner reply for that child. Close the owned session while the parent is alive, then release the parent and confirm restoration. A denial, missing join, failed picture or inconclusive cleanup ends this version of the experiment. A repeat needs a named change that addresses the recorded failure.
