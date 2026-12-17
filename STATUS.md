@@ -1,6 +1,6 @@
 # Current status
 
-LG OLED55C14LB · firmware 03.53.45 · updated 2026-12-15.
+LG OLED55C14LB · firmware 03.53.45 · updated 2026-12-17.
 [Research history](docs/research/c1-hdmi-evidence-ledger.md#research-history) · [Roadmap](ROADMAP.md) · [Device procedure](docs/device-tests/current-plan.md)
 
 **The app can show HDMI 4 and HDMI 1 individually.** The in-app pair trial
@@ -8,13 +8,16 @@ showed a handoff. HDMI 4 froze while HDMI 1 played and resumed when HDMI 1
 closed. The only pair verified moving together in our app is two local clips.
 [HDMI pair](docs/device-tests/c1-journal.md#browser-hdmi-pair--40-second-retry) · [Local control](docs/device-tests/c1-journal.md#phase-1)
 
-**The next step is offline. Keep C1 pair trials paused.** In the
-[display replay](docs/research/c1-hdmi-interface-map.md#can-a-second-display-connection-keep-hdmi-1-on-sub0),
-the driver requested non-mirroring PiP for HDMI 1. Reusing the same display
-ID left it on both windows. Replacing MAIN with HDMI 4 then marked the
-HDMI 1 client disconnected. A separate inset ID kept both clients marked
-connected. Check whether HDMI 1 can keep feeding that inset when its child
-loses MAIN. Neither overlapping grants nor moving pictures were tested.
+**A separate HDMI 1 inset remains a candidate. Keep TV trials paused.**
+In the [C1 queue replay](docs/research/c1-hdmi-interface-map.md#does-the-queue-close-hdmi-1-or-give-it-main-back),
+HDMI 4's newer video request displaced HDMI 1 from MAIN. Both receiver
+records survived. HDMI 1 received no immediate invitation to retry. It got
+MAIN back after HDMI 4 released it. A premature availability event supplied
+by the test caused a competing request, so event timing matters.
+The [separate display replay](docs/research/c1-hdmi-interface-map.md#can-hdmi-1-keep-feeding-sub0-when-hdmi-4-takes-main)
+kept SUB0 pointed at HDMI 1. Whether the HDMI backend continues feeding
+that port after the original child disconnects is the next offline question.
+Live frames and app ownership of a secondary scaler remain unverified.
 The [other C1 project](docs/research/prior-art.md#c1-hdmi-and-twitch-follow-up-2026-12-15)
 reports HDMI plus a Twitch stream and disallows two HDMI selections.
 
@@ -57,7 +60,7 @@ evidence that would justify reopening that route.
 | Route | Result and reopening condition |
 |---|---|
 | HDMI 1 + HDMI 2 | Native pair design paused before a two-input launch. Verify HDMI 2 can acquire its own receiver and select the secondary scaler before its first scaler request. [Parked design](docs/device-tests/archive/c1-dual-hdmi-design.md) |
-| HDMI 4 + HDMI 1 | Both placements paused. For [HDMI 4 on SUB first](docs/device-tests/current-plan.md#hdmi-4-on-the-secondary-scaler), a caller must apply the secondary role before preparation. For [HDMI 1 moving to SUB](docs/device-tests/current-plan.md#hdmi-1-move-after-startup), establish fresh ownership and targeted delivery to the running child, then verify MAIN release. |
+| HDMI 4 + HDMI 1 | TV trials paused. A [separate inset](docs/device-tests/current-plan.md#hdmi-4-and-hdmi-1) needs source continuity through arbitration and app-owned cleanup. For [HDMI 4 on SUB first](docs/device-tests/current-plan.md#hdmi-4-on-the-secondary-scaler), apply the secondary role before preparation. For [moving HDMI 1](docs/device-tests/current-plan.md#hdmi-1-move-after-startup), establish fresh ownership, targeted child delivery and MAIN release. |
 | HDMI 4 + built-in tuner | The tuner replaced HDMI 4 in browser probe 0.1.5. Verify an app-owned secondary scaler at startup, or show that moving the first source to `SUB0` frees `MAIN` before the second starts. [Device result](docs/device-tests/c1-journal.md#hdmi-4-and-live-tuner-playback) · [Secondary allocation](docs/research/c1-hdmi-interface-map.md#tuner-secondary-allocation) |
 | Two built-in TV channels | The paired offline checks preserved the first allocation and yielded no second decoder grant. Identify an app-owned path that attaches the second service's demux to the tuned front end and acquires its own decoder and output. [DVB attachment checks](docs/research/c1-hdmi-interface-map.md#dvb-attachment-candidates) |
 | HDMI 4 + silent local clip | Native 0.1.13 passed its idle lifecycle check. The playback preflight found zero coverage for the four HDMI methods. This local-media control is deferred. [Device result](docs/device-tests/c1-journal.md#hdmi-4-and-silent-clip-playback-preflight) |

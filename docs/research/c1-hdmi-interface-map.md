@@ -5,6 +5,8 @@ LG OLED C1, firmware 03.53.45. [Current status](../../STATUS.md) · [Device jour
 - [Receiver allocation and passive decoding](#independent-second-path-research)
 - [Zoom In and independent PiP](#can-zoom-in-show-hdmi-1-while-hdmi-4-keeps-main) · [AVF provider and method check](#can-avf-select-hdmi-1-for-pip)
 - [HDMI display connections and MAIN replacement](#can-a-second-display-connection-keep-hdmi-1-on-sub0)
+- [HDMI 1 feed through MAIN release](#can-hdmi-1-keep-feeding-sub0-when-hdmi-4-takes-main)
+- [Queue arbitration and HDMI 1 retry](#does-the-queue-close-hdmi-1-or-give-it-main-back)
 - [HDMI 2 first-scaler assignment](#can-hdmi-2-select-sub0-during-setup)
 - [HDMI 1 ownership and placement](#hdmi-1-ownership-and-secondary-placement)
 - [Moving a running HDMI 1 session](#move-hdmi-1-to-sub0-before-opening-hdmi-4)
@@ -390,12 +392,8 @@ and clears that client's flag at `0x70320` without rechecking its current
 sink. This explains the different flags. A later callback or loss of the
 source could change either outcome.
 
-**Next offline decision.** Trace the HDMI child's response to loss of
-MAIN through the existing connector and video-sink teardown paths. Check
-whether the HDMI 1 receiver and its feed can survive independently under
-an app-owned inset, with MAIN_SCALER released and both clients cleanly
-removable. Stop if losing MAIN necessarily stops the source. Skip another
-default switch, display lookup or same-ID trial.
+**Follow-up.** The [MAIN release replay](#can-hdmi-1-keep-feeding-sub0-when-hdmi-4-takes-main)
+checks the displaced child, receiver records and display port selection.
 
 **Reproduction and limits.** In ignored `build/phase-2/c1-pip-reroute-20261215-001/`,
 two runs of `python -B route.py` produced identical `route.json`
@@ -406,6 +404,203 @@ The replay starts after parsing, models capability checks, library helpers,
 transport and lower hardware returns, and skips subscriber notifications.
 It never ran a live service, allocated a receiver, issued a device call
 or tested an app on the TV.
+
+### Can HDMI 1 keep feeding SUB0 when HDMI 4 takes MAIN?
+
+**Candidate on OLED55C14LB, 03.53.45, 2026-12-15.** The saved code can
+release HDMI 1's main scaler while preserving its separate receiver record
+and SUB0 port selection in isolated replays. **Continuous video is unknown.**
+The original HDMI 1 child still wants MAIN. The inset has its own display
+ID but no demonstrated hold on the receiver or secondary scaler.
+
+**Scope.** We reused the [distinct-client receipt](#can-a-second-display-connection-keep-hdmi-1-on-sub0)
+and the [HDMI 1 trial](../device-tests/c1-journal.md#browser-hdmi-1-connector-ownership)
+which separated receiver and video registrations. That trial's saved
+events contain no release or disconnect. We supplied a synthetic scaler
+loss to the video child. A display replacement by itself has yet to be
+shown to generate that event.
+
+#### Displaced child and resource manager
+
+1. In `libav-proxy.so.1` (`bcbd9740e258`), the policy callback at
+   `0x72c0` parsed the request and called the connector at `0x74f2`.
+   In `libav-connector.so.1` (`c7cffeb1437f`), the handlers at
+   `0x18904` and `0x18b20` checked the held resource names. Separate
+   SUB_SCALER and VHDMIRX controls caused no disconnect in the modeled
+   MAIN-only video child.
+2. MAIN_SCALER matched. The guest ran the queued disconnect, including
+   `0x1c184` → `0x12310`. It sent the original HDMI 1 context, MAIN and
+   source port 3 to videooutput disconnect at `0x123a6`, then requested
+   release of MAIN_SCALER[0] alone at `0x1c314`. With status 31 the
+   modeled surface with no resource list stayed connected. Clearing bit
+   16 also triggered surface detachment at `0x14d36`. Neither case sent
+   a receiver close. Simulating a failed disconnect send or failed release
+   still cleared local video state. Local cleanup cannot prove a grant moved.
+3. We passed that release list through `resource-client.elf` (`5f731199a4af`,
+   `0xa764–0xa8ce`) and `media-server.elf` (`1f3a45553139`,
+   `0x584a8–0x5882a`). The outgoing connection ID selected the video
+   record. The saved `libresource_mgr.so.1.0.0` (`241500b9b1ad`) ran
+   acquire at `0x219fc`, release at `0x20980` and pool release at `0x12680`.
+
+| Synthetic manager sequence | HDMI 1 receiver | HDMI 4 receiver | MAIN_SCALER[0] |
+|---|---|---|---|
+| HDMI 1 starts, then HDMI 4 requests its receiver | 1 | 0 | HDMI 1 |
+| HDMI 4 requests MAIN before release | 1 | 0 | HDMI 1 retained it. HDMI 4 got state false and index −1. |
+| HDMI 1 video child releases MAIN | 1 | 0 | Free |
+| HDMI 4 requests MAIN again | 1 | 0 | HDMI 4 |
+| HDMI 1 retries while HDMI 4 holds MAIN | 1 | 0 | HDMI 4 retained it. HDMI 1 got state false and index −1. |
+
+This modeled one main scaler, two receivers, separate registrations and
+no resource exclusions. The indices belong to this synthetic pool. The
+test omitted HDMI_INPUT, SUB_SCALER, device policy, queue arbitration and
+backend lifecycle callbacks. The TV's [external-input count](#replay-with-measured-hdmi-capacity)
+does not determine the media server's pool configuration.
+
+**Retry risk.** The displaced child retained `MAIN_SCALER` in its
+suspended-resource string (+176). After release we delivered two synthetic
+availability updates via `AVProxy::updateResourcesStatusCallback`
+(`0x6858–0x68d8`). Both reached `tryConnect` (`0x19804`).
+SUB_SCALER caused no acquire. MAIN_SCALER produced a new request for one
+MAIN_SCALER at `0x1b644` after the resume check (`0x13894`). The manager
+retry above uses that request. Actual notification timing is unknown.
+
+#### Display and receiver checks
+
+- **Disconnect ordering.** We restored the prior distinct-client snapshots
+  and passed the child's disconnect to `videooutput.elf` (`e3f86a398e68`,
+  `0x6eea8–0x6efe4`). Before takeover, only MAIN cleared. After takeover,
+  the old client failed the identity check with internal error 69 before
+  either sink changed. Disconnecting the inset by its own ID cleared SUB0
+  alone. These checks stop before notifications and do not test unregister.
+- **Display selection.** We replayed the saved five-word source requests
+  past the previous boundary in `kernel.Image` (`10adace3603b`).
+  `resource_mgr_ioctl` at `0x6407a0` reached `_ioctl_source` at
+  `0x63fc90–0x63fcf4`, `DE_IO_SetWinPortSrc` at `0x648f78` and the HAL
+  dispatch at `0x64d630`. With the O20 implementation selected in the
+  guest, `DE_REG_O20_SetWinPortSrc` (`0x6815e0`) and `CviMap` (`0x681278`)
+  retained the [HDMI 1 port](#what-does-the-native-callers-fixed-port-5-select)
+  on SUB0 when MAIN cleared, then selected HDMI 4 on MAIN. Both revision
+  branches around `0x24af` ended with HDMI type 6 on both windows and
+  selectors **MAIN 0, SUB0 3**. Rejecting the last processor message at
+  `0x6490b0` still left these selectors set. Selector values also outlived
+  SUB0 disconnect. They cannot establish frames.
+- **Receiver activation.** The input plug-in's [index plus one](#what-does-the-native-callers-fixed-port-5-select)
+  feeds the kernel input handler (`0xb31694`). We followed the previously
+  untested receiver thread branch at `0x74e534–0x74e544` and its getter
+  at `0x73a360`. Both ports reached the active branch after the two
+  selections. A separate HDMI 1 disconnect control (`0x793920–0x793928`)
+  cleared only its flag. This assumed execution reached that branch.
+  The full thread, signal lock and pixels were outside the guest. The
+  HDMI input plug-in (`f6b8e5c055b4`) has its own close path at
+  `0x34e48`, `0x3b9ac–0x3b9e6`, distinct from the scaler release above.
+
+**Follow-up.** The [queue replay](#does-the-queue-close-hdmi-1-or-give-it-main-back)
+below replaces the assumed release request and checks the timing of the retry.
+
+**Reproduction.** Under ignored `build/phase-2/c1-pip-feed-20261215-001/`
+run `python -B loss.py`, `python -B release.py`, then `python -B port.py`.
+Two runs gave identical JSON. SHA-256 prefixes follow in script and receipt
+order. These are isolated ARM and ARM64 slices with synthetic objects,
+callbacks, RAM-backed registers and simulated message transport. No TV,
+device operations, firmware changes, build or packaging.
+
+| Script | Script hash | JSON hash |
+|---|---|---|
+| `loss.py` | `1de48d12f2cc` | `1e154efd6f67` |
+| `release.py` | `e942045cd7db` | `79a9d5779f42` |
+| `port.py` | `aef4ed936a63` | `4579e052f9ec` |
+
+### Does the queue close HDMI 1 or give it MAIN back?
+
+**Verified offline on OLED55C14LB firmware 03.53.45, 2026-12-17.**
+With equal video priorities and newer HDMI 4 activity, the C1 queue
+asked only HDMI 1's video child to release MAIN. The child disconnected
+its MAIN output. Both receiver records survived. The queue gave MAIN to
+HDMI 4 without immediately inviting HDMI 1 to reclaim it. **Unknown**
+whether the HDMI backend keeps the first port feeding live pictures.
+
+The [previous replay](#displaced-child-and-resource-manager) supplied a
+loss and called the allocator directly. This replay starts with the
+server's acquire command. The queue chooses the target, the child sees
+the resulting resource list and the server processes the release with
+its callbacks installed. There is only one initial HDMI 4 scaler request.
+
+#### Queue and callback order
+
+1. In `media-server.elf` (`1f3a45553139`), `initAcquireQueue` at
+   `0x20d7c` installs the policy and completion handlers. HDMI 1's
+   synthetic video ID subscribed via `trackResourcesStatusCommand`
+   (`0x5c404`). The initial reply carried an empty resource object.
+   `acquireCommand` (`0x562b8`, enqueue at `0x5690a`) enables arbitration.
+   The `tryAcquireCommand` control (`0x576c0`, enqueue at `0x57d12`) disables it.
+2. In `libresource_mgr.so.1.0.0` (`241500b9b1ad`), `enqueueRequest`
+   (`0x2ac20`) enters `processRequest` (`0x28590`). On contention,
+   `selectPolicyCandidates` (`0x148a4`) compares level, sublevel and
+   activity time (`0xf28a–0xf2ca`). `triggerPolicy` (`0x2746c`) calls
+   the server at `0x2b5a8 → 0x2a6e0`. The send at `0x2ac5e` targets
+   the HDMI 1 video service with action `release`, quantity 1,
+   `MAIN_SCALER`, index −1. Neither receiver gets a policy command.
+3. The [child callback](#displaced-child-and-resource-manager) accepted
+   that list, sent a disconnect for its HDMI 1 MAIN context on port 3
+   and returned the held index **0** for release. Passing its positive
+   result to `policyActionResult` (`0x2afd0`) left HDMI 4 waiting.
+   Delivering the actual release via `resource-client.elf` (`5f731199a4af`,
+   `0xa764`) and the server (`0x584a8`) changed ownership.
+4. The manager removed the resource at `0x20b8a`. Its callback at
+   `0x20bb0` entered the server (`0x298c4 → 0x291b4`), which reported
+   the video registration alive with an empty resource list and called
+   `resourceReleased` at `0x294c4`. The queue reprocessed the waiter
+   (`0x2b2a0 → 0x2b2e2`), sent successful `acquireComplete` for HDMI 4
+   with MAIN index 0 and emptied. HDMI 1 retained VHDMIRX[2] and
+   HDMI 4 retained VHDMIRX[1] in this synthetic pool.
+5. Only then did the manager check `existRequest` (`0x20bc2`, server
+   `0x20230`, queue `0x26a18`) and call `observeAvailableResource`
+   (`0x20d8a → 0x1aeb0`). The ID comparison at `0x1aee8–0x1aeee`
+   skipped the releasing video child. No MAIN availability message went
+   to HDMI 1. When HDMI 4 later released MAIN, the callback at `0x1baea`
+   reached server `0x28aa4` and sent the HDMI 1 subscriber index 0.
+
+**Why a retry can matter.** The saved connector (`c7cffeb1437f`) calls
+`notifyActivity` at `0x1b62a` just before `acquire` at `0x1b644`.
+The earlier child fixture stubbed that notification. Here the client
+(`0xb9b0`) sent the video ID through server `0x59b5c` to manager
+`0x10cc4`, which refreshed the timestamp at `0x10d0a`. The earlier
+direct allocator denial cannot predict the queue's response to a fresh
+request. The early event below was deliberately injected.
+
+| Case | Result | JSON SHA-256 prefix |
+|---|---|---|
+| `handoff` | HDMI 4 got MAIN. No receiver release or immediate retry. | `561091b00468` |
+| `try` | HDMI 4 tried without arbitration, got state false and index −1. HDMI 1 kept MAIN. | `3a199c857653` |
+| `older` | With HDMI 1 more recently active, HDMI 4's normal request failed without a policy action. | `706e5491aacf` |
+| `retry` | Forcing a stale HDMI 1 request after handoff failed without displacing HDMI 4. | `ad3eed0cf190` |
+| `fresh` | Injecting MAIN availability while busy prompted activity and a request to release HDMI 4's MAIN. HDMI 1 was waiting when the case ended. | `723a161f3dd5` |
+| `unrelated` | Explicitly releasing HDMI 4's receiver alone while its video child held MAIN produced no availability update for HDMI 1. | `de48349627a9` |
+| `later` | Explicitly releasing HDMI 4's MAIN generated an offer. Passing it to the HDMI 1 child prompted activity and successful reacquisition. | `797926a4d289` |
+
+**Bounds and reproduction.** The saved `umediaserver_resource_config.txt`
+(`50609323ba9e`, lines 92–94, 278–286, 436–441) lists three VHDMIRX
+units, one MAIN scaler and priority 4 for avconnector. These are software
+settings. The [C1 input service](../device-tests/c1-journal.md#hdmi-receiver-capacity)
+reported two physical video receivers. The fixture used two separate
+receiver registrations and two foreground avconnector records with tied
+levels, distinct synthetic activity times and no app grouping. It modeled
+only VHDMIRX and MAIN without exclusions. The bridge supplied the registry
+name, clock, logging, timers and bus transport and passed messages between
+isolated ARM guests. No full TV policy initialization, timer expiry,
+transport races, HDMI backend, SUB grant, hardware or pixels were tested.
+
+Under ignored `build/phase-2/c1-pip-queue-20261217-001/` run
+`python -B queuecheck.py <case>` for each row above. Runner SHA-256
+prefix `13e0aeff0cbd`. Repeated runs produced identical receipts.
+
+**Next offline gate.** Follow the original child disconnect and resource
+loss into the HDMI plug-in. Look for an actual caller of the port close
+path (`video-hdmi.elf`, `f6b8e5c055b4`, `0x34e48`, `0x3b9ac–0x3b9e6`)
+or a reconnect trigger while HDMI 4 still holds MAIN. Park the inset if
+the source stops or a mandatory retry displaces HDMI 4. Otherwise require
+independent app ownership, cleanup and evidence of motion before claiming
+concurrency. Skip another default pair trace or selector replay.
 
 ### Where does the separate receiver get its index?
 
