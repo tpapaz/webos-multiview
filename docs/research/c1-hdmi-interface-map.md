@@ -1193,11 +1193,112 @@ No TV contact, app build, package change or new live observation.
 Host checks passed with `npm.cmd run lint`, `npm.cmd run test:controls`,
 `npm.cmd test` and `git diff --check`.
 
-**Decision.** Close the offline registration comparison. Check whether
-the wrapper's actual display requests and teardown work with the saved
-display service under the new context while HDMI 4 already owns MAIN.
-Follow the reply and cleanup callbacks. Skip another synthetic grant,
-cached setter, generic pair trace or port reopen.
+**Decision.** Close the offline registration comparison. Continue at the
+[display service](#can-the-wrapper-add-and-remove-hdmi-1-while-hdmi-4-keeps-main).
+
+### Can the wrapper add and remove HDMI 1 while HDMI 4 keeps MAIN?
+
+**Verified offline through the display handlers on C1 OLED55C14LB,
+03.53.45, 2026-12-17.** With HDMI 4 already on MAIN, the saved service
+accepted the wrapper's HDMI 1 description for SUB0. In the successful
+cases the inset disconnected and its context disappeared. MAIN retained
+its owner, port, client and allocation throughout. **Unknown on the TV.**
+We supplied a ready source and modeled hardware replies. No frames,
+uninterrupted motion, sound or runtime app access were measured.
+
+#### What changed
+
+The [earlier display slice](#can-a-second-display-connection-keep-hdmi-1-on-sub0)
+pre-created an inset and began after parsing. The [registration guest](#can-the-wrapper-register-like-the-working-secondary-player)
+stopped at the outbound connect. This time we carried the registered
+child's actual wrapper messages into one persistent display guest, then
+returned the service results through the C1 synchronous reply handler.
+The wrapper used a separate Starfish parent `pane1`, child `inset` and
+the supplied HDMI sourcePort 3. All names and plane IDs are fixture values.
+The original HDMI 1 display client started inactive. No HDMI port reopened.
+
+| Wrapper message | C1 display action in the ordered case |
+|---|---|
+| Register, app and context `pane1` | `doRegister` inserted a new client and copied the app ID. No existing HDMI context was reused. |
+| Connect, HDMI port 3 and SUB0 | The service looked up the sink and client, called the video provider and returned true with a separate plane ID. Both service and VAL showed both planes active. |
+| Disconnect, same context, source, port and sink | The handler read sink and context, disconnected only plane 1 and reset its owner. VAL also cleared the secondary connection. The client record still existed at this point. |
+| Unregister, context `pane1` | Removed only that record. Both original clients remained. The final MAIN client still named HDMI 4's display port 0. |
+
+After establishing MAIN, write monitors saw **zero writes** to its
+108-byte sink and 200-byte client records. All subsequent plane-specific
+mode, window, input and disconnect operations targeted plane 1. The
+service also toggled dual video. The saved VAL entry at `0x1b880`
+immediately returns 1. We checked the two receiver rows, HDMI 4's
+MAIN_SCALER[0], the empty queue and all three free SUB units after release.
+
+#### Cleanup controls
+
+| Case | Disconnect outcome | After unregister | JSON SHA-256 prefix |
+|---|---|---|---|
+| `ordered` | Render-ready false, drain queued disconnect, then finalize. Service replied true. | SUB0 off, owner reset, VAL off. | `866b79cfbfd6` |
+| `direct` | Finalize invoked disconnect internally. Service replied true. Resource-client finalization was modeled. | Same clean display state. | `aa6c25467688` |
+| `lost` | Simulated send failure before delivery. No service disconnect reply. The synchronous caller still returned 1 after the earlier successful connect. | Inset client gone, SUB0 still active with the old owner, VAL still on. | `4c36ca768f34` |
+| `rejected` | The lower source reset returned −1. The service returned false with driver error 20. The connector received 20. | Inset client gone, service active flag clear, owner still `pane1`, VAL still on. | `159d03e90237` |
+
+Unregister returned true and wrapper finalize returned 1 in **all four**
+cases. In the failed send case the synchronous caller took the branch at
+`0x20532–0x2053a` without receiving a new reply, then read the previous
+success flag at `0x20554`. In the rejected reset case the service cleared
+the active flag at `0x65330` before calling VAL at `0x65344`. After the
+failure it skipped the owner reset. **Neither finalize success nor a
+cleared service flag proves teardown.**
+
+The normal-window connector emitted one release containing SUB indices
+2, 1, 0 **twice**. The guest forwarded all six entries unchanged to the
+saved server's `release` handler at `0x584a8`. The child's allocation
+emptied and the SUB free mask returned to 7 before resource unregister,
+including in both failed display cases. That check covers only this grant
+and queue. The earlier hand-built release contained three entries.
+
+#### Firmware references and limits
+
+- `libav-proxy-wrapper.so.1` (`ff0f304e0a26`) ready `0x3a24` and finalize
+  `0x3804`. `libav-proxy.so.1` (`bcbd9740e258`) requests resource-client
+  finalization at `0x5bf6` before connector finalization at `0x5c04`.
+- `libav-connector.so.1` (`c7cffeb1437f`) sends register, connect,
+  disconnect and unregister at `0x12714`, `0x13f58`, `0x123a6` and
+  `0x128be`. The synchronous caller at `0x204e0` consumes results from
+  `0x209d8` (`returnValue` and `errorCode` at `0x20abc–0x20af8`).
+  Queued disconnect enters at `0x1ce48`, release at `0x1c314`.
+  Finalize calls disconnect at `0x1cc02` and the unregister loop at
+  `0x1cc40`.
+- `videooutput.elf` (`e3f86a398e68`) handler entries `0x694ec`,
+  `0x6f930`, `0x6ec1c`, `0x6805c`. Client insertion and app assignment
+  at `0x696f8` and `0x69872`, provider connect at `0x6fdea`, disconnect
+  at `0x6efe0`, failure at `0x6f19a`, owner reset at `0x6f026`, removal
+  at `0x683f8`. `val-starfish.elf` (`344afde92a52`) calls the lower
+  disconnect at `0x1ead4` and clears its connected flag at `0x1eaea`
+  only on success.
+- The guest modeled LSHelpers field extraction, parse completion, JSON
+  response construction, transport and worker timing. It passed typed
+  fields to the handlers and used their reply keys and values. The test
+  assumes the extra disconnect fields are accepted. It modeled absent
+  success error codes as zero. Subscriber delivery, window operations,
+  the optional service at `0x68236`, client watchers and actual bus
+  admission were outside scope. It ran the saved VAL and driver paths
+  with simulated processor replies. Resource release used the wrapper
+  payload, followed by explicit server unregister, child before parent.
+  Complete native destructor behavior remains unknown.
+
+**Reproduce offline.** In ignored `build/phase-2/c1-pip-display-20261217-001/`
+run `python -B linked.py CASE` for each case above. `linked.py`
+(`90647538aab9`) and `service.py` (`2b3b0d042668`) reuse pinned
+`admit.py` (`3acc5a2933c9`) and `route.py` (`56887257c2c7`).
+Two passes produced identical receipts. No TV access, actual IPC,
+package changes or hardware tests.
+Host checks passed with `npm.cmd run lint`, `npm.cmd run test:controls`,
+`npm.cmd test` and `git diff --check`.
+
+**Decision.** Park repeated happy-path replays. Next check offline
+whether the native caller can observe a fresh, context-matched disconnect
+result and confirm the lower path is clear before unregistering. Check
+the wrapper's callback and failure handling, including the case where
+no reply arrives. Avoid relying on a global status poll or a blind retry.
 
 ### Where does the separate receiver get its index?
 

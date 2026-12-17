@@ -24,9 +24,15 @@ source for SUB0. Resource cleanup left both receivers and MAIN intact.
 An unregistered parent name also yielded a grant despite a rejected owner.
 The installed app's runtime access and live HDMI 1 frames remain unverified.
 
-**Next offline**, follow this client's actual register, connect and
-teardown requests through the saved display service. Check whether it
-accepts the new context and removes only that pane while HDMI 4 keeps MAIN.
+The [linked display replay](docs/research/c1-hdmi-interface-map.md#can-the-wrapper-add-and-remove-hdmi-1-while-hdmi-4-keeps-main)
+accepted HDMI 1 on SUB0 and removed the inset without changing HDMI 4's
+MAIN records. When disconnect was lost or the driver rejected it, the
+lower video layer stayed connected even though unregister and finalize
+reported success. The replay supplied the source and modeled hardware.
+
+**Next offline**, check whether the app can confirm a fresh disconnect
+reply for its own pane and verify that the lower video path cleared
+before unregistering. Keep physical playback trials paused.
 
 The [other C1 project](docs/research/prior-art.md#c1-hdmi-and-twitch-follow-up-2026-12-15)
 reports HDMI plus a Twitch stream and disallows two HDMI selections.
