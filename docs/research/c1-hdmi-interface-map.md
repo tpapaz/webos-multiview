@@ -861,12 +861,114 @@ Two runs of `python -B bridge.py busy` produced `busy.json`
 Host checks passed with `npm.cmd run lint`, `npm.cmd run test:controls`,
 `npm.cmd test` and `git diff --check`. The app and IPK were unchanged.
 
-**Decision.** Close the receiver arbitration question for this offline
-case. Next check whether the [separate display client](#can-a-second-display-connection-keep-hdmi-1-on-sub0)
-can hold its own SUB_SCALER for HDMI 1 through the handoff, then release
-and unregister without disturbing HDMI 4. A display ID alone cannot
-establish that ownership or prove motion. Skip another holder watch,
-count check or default pair trial.
+**Follow-up.** The [inset replay](#can-multiview-hold-a-secondary-scaler-for-an-hdmi-1-inset)
+adds a distinct scaler client to this sequence.
+
+### Can MultiView hold a secondary scaler for an HDMI 1 inset?
+
+**Verified offline for an admitted client. App access and HDMI binding
+remain unknown.** OLED55C14LB, 03.53.45, 2026-12-17. A separate
+presentation registration held all three secondary units through
+HDMI 4's takeover of MAIN. Both receivers stayed allocated. Removing
+the inset released its units without disturbing HDMI 4. The scaler
+request contains a name and quantity. It identifies neither an HDMI
+jack nor a display context.
+
+#### Which registration needs the grant?
+
+- In the [earlier default-main TV run](../device-tests/archive/lg-c1-phase-1.md#retained-log-ownership-attribution-2026-11-11),
+  B's media pipeline had SUB_SCALER[2] while its separate presentation
+  registration took MAIN_SCALER[0]. See
+  `build/reports/c1-phase1-load-only-attribution-0.1.0.json`
+  (`5877ce431de7`, original log lines 3298, 3503 and 4192).
+- In the [explicit secondary local-video control](../device-tests/archive/lg-c1-phase-1.md#mainsub-010-load-only-a-mainb-sub--passed-2026-11-11),
+  B's **presentation** registration held indices 2, 1, 0 while A kept
+  MAIN. See `build/reports/c1-phase1-sinks-load-only-resource-0.1.0.json`
+  (`00a654c055b0`, original log lines 1080 and 2196). These were local
+  video sessions. The [HDMI child replay](#hdmi-4-startup-replay)
+  independently produced a single request for quantity 3 with the
+  secondary role already supplied.
+- The player helper is a different operation. In `libplayerAPIs.so.1`
+  (`0b0f665415e6`), `StarfishMediaAPIs::acquireSubScalerResource`
+  (`0x37770–0x37788`) calls the player's existing resource manager.
+  At `0x767c2–0x7684a` it checks a flag, builds SUB_SCALER with
+  **quantity 1**, calls acquire on its existing client and records
+  success. The direct callers found at `0x49c9c/0x4acb6/0x4ae3a`
+  are in the player callback. The helper supplies no HDMI 1 context,
+  video-child role change or SUB0 connection. A grant for this helper
+  alone is insufficient evidence of independent presentation.
+
+#### One queue with both receivers, MAIN and SUB
+
+We extended the [linked TVRM and central replay](#can-hdmi-4-get-a-central-receiver-while-hdmi-1-keeps-its-own)
+with a fourth pool from `umediaserver_resource_config.txt`
+(`50609323ba9e`, lines 284–286, SUB_SCALER quantity 3). Each case
+started empty. The guest registered a separate client under the same
+synthetic foreground app via `libresource_mgr.so.1.0.0`
+(`241500b9b1ad`, `0x1f224`, app association `0x2ed7c`). This assumes
+registration is permitted. The saved server (`1f3a45553139`) ran
+`acquire` at `0x562b8` or `tryAcquire` at `0x576c0`.
+
+| Case | Result | JSON SHA-256 prefix |
+|---|---|---|
+| `presentation` — `avconnector` acquire before takeover | The saved HDMI child request obtained 2, 1, 0. The ordered grant matched the local-video presentation control. | `3b95e703eb30` |
+| `all` — separate `media` client tries 3 before takeover | Kept 2, 1, 0 through the pending MAIN policy and completion. | `14572fdb77f2` |
+| `late` — same try after HDMI 4 holds MAIN | All three granted while MAIN remained on HDMI 4. | `c68551089c15` |
+| `one` — media acquire for 1 | Held index 2 only. No output binding was supplied. | `e2547ac245d6` |
+| `occupied` — another client already holds 2 | Try for 3 failed with no partial grant or SUB eviction. The prior client kept index 2. | `0fbd776f8b2d` |
+| `drop` — unregister with 3 still held | All three returned to the free pool without an explicit release first. | `bccf12b3ba61` |
+
+Across all six cases the only policy request targeted HDMI 1's original
+video child for MAIN. The final rows retained HDMI 1 input 0 / receiver 0,
+HDMI 4 input 3 / receiver 1 and HDMI 4 MAIN[0]. Explicit cleanup passed
+the granted indices to server release at `0x584a8`. Server unregister
+at `0x55dfc` removed the inset ID. We checked the lookup, empty queue,
+remaining rows and SUB free mask after unregister. The guest modeled
+client watchers and used the linked fixture's policy and transport
+assumptions. No competing SUB request arrived after a successful grant.
+
+#### Display cleanup and app access
+
+In a separate `videooutput.elf` (`e3f86a398e68`) replay we kept the
+same display service state throughout. We connected HDMI 1 to MAIN
+and to a distinct SUB0 client, disconnected its MAIN, connected HDMI 4
+to MAIN, then disconnected and removed the inset. The active flags
+for MAIN and SUB0 went through `11 → 01 → 11 → 10 → 10`. The disconnect
+path at `0x6eea8–0x6efe4` and name reset at `0x6f012–0x6f02a` left
+SUB0 inactive with name `unknown`. Unregister at `0x68204–0x6840c`
+reached `removeClientInfo` at `0x66f98` and removed only the inset
+from the three-client vector at `0x67032 → 0x730f4`. HDMI 4 stayed
+active on MAIN. The detached original client's flag still read 1
+in this slice. We skipped notifications and used an empty optional
+service pointer at `0x68236`. Full service cleanup remains unknown.
+
+The [saved permission check](../device-tests/c1-journal.md#hdmi-4-secondary-selector-read-only-check)
+found no direct media `registerPipeline` group coverage for either probe.
+The saved `admission-permission-20261112/compat.api.json`
+(`8d648277fa2f`, lines 877, 899–900, 948 and 951) lists acquire,
+registration, release, tryAcquire and unregister under private.
+The [native videooutput coverage](#tuner-secondary-allocation) applies
+to a different service. The direct resource-client acquire call found
+in videooutput at `0x44b1a` requests VT_CAPTURE (`0x44b0a`).
+Display registration alone supplies no demonstrated SUB grant.
+
+**Reproduction.** Ignored directory `build/phase-2/c1-pip-inset-20261217-001/`.
+Run `python -B inset.py CASE` for each of the five media cases above
+(`inset.py`, `b3d7025b46e5`). Run `python -B presentation.py`
+(`d849aa322e87`) for the presentation comparison with
+`c1-hdmi4-role-simulation-20261212-001/replay.json` (`4ef3118d097f`).
+`python -B display.py` (`45d7055f7d78`) produced `display.json`
+(`5ce4eaddd448`). Two passes produced identical receipts. No TV access,
+app launch, hardware output, permission change or new build occurred.
+Host checks passed with `npm.cmd run lint`, `npm.cmd run test:controls`,
+`npm.cmd test` and `git diff --check`.
+
+**Decision.** Park standalone reservation tests. Check whether a supported
+app playback path can create its own secondary presentation client and
+give that client an existing HDMI 1 source descriptor without opening
+the port again. Require the same presentation ID to own the full grant
+and drive that HDMI context, or a verified association between the two.
+Do not infer a live inset from matching synthetic names in separate guests.
 
 ### Where does the separate receiver get its index?
 

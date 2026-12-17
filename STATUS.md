@@ -15,10 +15,13 @@ VHDMIRX[0] and MAIN. Both receiver grants survived the MAIN handoff.
 Only HDMI 1's video child had to release its scaler. A separate
 [app-wide foreground event](docs/research/c1-hdmi-interface-map.md#does-hdmi-4-startup-restart-or-unload-hdmi-1)
 could still make that child retry MAIN.
-The [separate display replay](docs/research/c1-hdmi-interface-map.md#can-hdmi-1-keep-feeding-sub0-when-hdmi-4-takes-main)
-kept SUB0 pointed at HDMI 1. Live frames remain unverified.
-**Next offline**, check whether MultiView can hold a secondary scaler
-for its own HDMI 1 inset through the handoff and remove it cleanly.
+In the [inset replay](docs/research/c1-hdmi-interface-map.md#can-multiview-hold-a-secondary-scaler-for-an-hdmi-1-inset),
+a separate presentation client held all three SUB_SCALER units through
+that handoff. Cleanup left HDMI 4 on MAIN. The replay assumed admission.
+Neither probe had direct media registration coverage in the saved check.
+**Next offline**, find whether an app playback path can create its own
+secondary presentation client and feed it the already-open HDMI 1 source.
+Live HDMI 1 frames on SUB0 remain unverified.
 The [other C1 project](docs/research/prior-art.md#c1-hdmi-and-twitch-follow-up-2026-12-15)
 reports HDMI plus a Twitch stream and disallows two HDMI selections.
 
