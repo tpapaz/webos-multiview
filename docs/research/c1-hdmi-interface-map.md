@@ -963,12 +963,128 @@ app launch, hardware output, permission change or new build occurred.
 Host checks passed with `npm.cmd run lint`, `npm.cmd run test:controls`,
 `npm.cmd test` and `git diff --check`.
 
-**Decision.** Park standalone reservation tests. Check whether a supported
-app playback path can create its own secondary presentation client and
-give that client an existing HDMI 1 source descriptor without opening
-the port again. Require the same presentation ID to own the full grant
-and drive that HDMI context, or a verified association between the two.
-Do not infer a live inset from matching synthetic names in separate guests.
+**Decision.** Park standalone reservations. The [native client check](#can-a-native-presentation-client-reuse-hdmi-1-on-sub0)
+follows the caller that would have to supply the source and own the grant.
+
+### Can a native presentation client reuse HDMI 1 on SUB0?
+
+**C1 OLED55C14LB, 03.53.45, 2026-12-17. Verified offline through request
+construction only.** Our Starfish path can create a secondary video client.
+Its video source is a decoder. A separate local AV proxy wrapper can build
+an HDMI 1 request for SUB0 without taking the port-opening branch, **if the
+caller supplies the source**. This is a candidate. App admission, acceptance
+of the existing physical feed and simultaneous pictures remain unknown.
+
+#### Where the player chooses its source
+
+The [native helper](../../native/phase1/smp-session.h#L65-L97) creates
+Starfish and loads BUFFERSTREAM with an optional `sub_video` sink.
+The [local playback control](c1-smp-ndl-resource-path.md) used two decoded
+clips. This check starts at proxy creation, after the player would have
+obtained its ID. It tests a new presentation, without changing the existing
+HDMI child or using the [fixed port 5 path](#what-does-the-native-callers-fixed-port-5-select).
+
+- In `libplayerAPIs.so.1` (`0b0f665415e6`), the callback creates an AV
+  proxy at `0x4a442` and passes its sink at `0x4a46a–0x4a470`.
+  `createAVProxy` reads the player's media ID, builds and stores the
+  proxy (`0x3a6ce`, `0x3a760`, `0x3a7d2–0x3a7da`). We ran this constructor
+  with a synthetic video track and normal window, stopped before service
+  initialization at `0x3a856` and modeled readiness.
+- The internal `setSink` cached the supplied options at `0x46b56–0x46b62`.
+  Both player and video connector selected role 4 (`0x46ea6–0x46eb0`,
+  proxy call `0x46ca0`). Calling `SetProperty` with that payload returned
+  zero (`0x37430–0x37448`). We exercised the internal setter separately.
+  Acceptance of extra fields in a public Load request is unverified.
+- The allocation log at `0x45ef4–0x45f24` distinguishes decoder port
+  +0x160 from HDMI input +0x16c and receiver +0x170. In
+  `MediaApiPrivate::setRenderReady(true)`, role 4 selects SUB0
+  (`0x44972–0x44978`, `0x44e66–0x44e6a`). The video branch requires
+  decoder port != −1 (`0x4498c–0x44992`). It uses its own media ID,
+  literal `VDEC`, decoder port and sink (`0x44c70`, `0x44cc4–0x44cc6`,
+  `0x44cf4–0x44cfe`, `0x44d2c–0x44d56`) and calls the proxy at `0x449d2`.
+- **Static NDL cross-check.** In `libNDL_directmedia_impl.so.1`
+  (`a8977319badb`), DirectMediaLoad calls DMPlayer at `0xa3a0`.
+  This load path constructs Starfish at `0x129f2`, builds parameters at
+  `0x12c18` and calls Starfish Load at `0x12fb4`. No independent source
+  selector surfaced on this path.
+
+Each video-only case requested three SUB_SCALER units. The guest checked
+the request against the [prior inset receipt](#can-multiview-hold-a-secondary-scaler-for-an-hdmi-1-inset)
+and returned its saved grant. HDMI options below added `source=HDMI`,
+`sourcePort=3` and `context=laptop` to `avSink.videoSink` with HDMI input
+and receiver fields both set to 0. [HDMI 1's display port is 3](#can-hdmi-1-keep-feeding-sub0-when-hdmi-4-takes-main).
+
+| Input to the offline guest | Intercepted videooutput/connect body |
+|---|---|
+| Plain secondary sink, decoder 6 | VDEC 6, SUB0, player context |
+| HDMI options, decoder 6 | VDEC 6, SUB0, player context |
+| HDMI options, decoder 3 | VDEC 3, SUB0, player context |
+| HDMI options, no decoder | Empty object. The player also sent an empty render-ready object. |
+| Control supplying HDMI 1's display port directly to the proxy with sink MAIN | HDMI sourcePort 3, SUB0, supplied context |
+
+This first guest reused the synthetic label `inset` for the player and
+the recorded grant. Only the next guest distinguishes parent and child.
+
+#### A separate local wrapper handle
+
+The [earlier handle check](#move-hdmi-1-to-sub0-before-opening-hdmi-4)
+looked for an existing child. Here the saved `libav-proxy-wrapper.so.1`
+(`ff0f304e0a26`) **created its own** handle via `AVProxyCreateWithParamList`
+(`0x4d88 → 0x4810`, constructor `0x4a52`, insertion `0x4ada–0x4b02`).
+We used synthetic app and window IDs, pipeline `pane1`, type `media`,
+decode type 200 and window type 400. Each run used a fresh guest.
+
+1. Wrapper initialization (`0x3750 → 0x37a0`) reached
+   `libav-proxy.so.1` (`bcbd9740e258`, `0x6e78`). The connector supplied
+   `pane1` to window registration and videooutput/register
+   (`libav-connector.so.1`, `c7cffeb1437f`, `0x142c4`, `0x12714`).
+   The proxy requested `avconnector` registration then owner `pane1`
+   (`0x7114`, `0x7148`). The simulated resource service assigned the child
+   ID `inset`. The same client object made the scaler request.
+2. The wrapper applied the secondary sink, foreground status and supplied
+   videoInfo via its local handle (`0x38e0`, `0x4458`, `0x3a24–0x3abe`).
+   The proxy forwarded ready at `0x5f14`. The connector read videoInfo
+   (`0x1a6a4`, `0x1a9c6`), queued work at `0x1bf60` and requested three
+   units at `0x1b644`. After the modeled grant, `0x13ede → 0x13a2c`
+   changed MAIN to SUB0. We stopped at `0x13f58` before sending.
+   The video constructor ran at `0x1930c`. Neither UTP construction
+   site (`0x1929a`, `0x195c0`) nor UTP connect (`0x16048`) ran.
+3. With the new context `pane1`, the request carried HDMI port 3,
+   SUB0 and `pane1`. Changing only the supplied context to `laptop`
+   sent `laptop` even though registration still named `pane1`. The caller
+   controls that field. Copying an old context does not bind it to a new
+   client. Neither request established access to the open source.
+4. **Negative control.** With resource registration and owner replies
+   both false, initialization still returned 1. The proxy skips the
+   success log on failure, still tries the owner and returns through
+   `0x7162 → 0x6f0e`. We stopped there without a grant. Require actual
+   service acceptance, owner linkage and granted indices as evidence for
+   this route. Whether the service requires an accepted owner to display
+   video is a separate question.
+
+**Limits and reproduction.** Both guests modeled external calls, logging,
+thread scheduling and window services. The player guest supplied track,
+content and allocation fields and used the embedded serialization regex
+with Python replacement. The wrapper guest ran initialization with
+simulated worker readiness and service replies. The prior receipt
+(`presentation.json`, `3b95e703eb30`) records HDMI 4 on MAIN after
+handoff. We checked those rows separately. HDMI 4 did not run alongside
+these guests. No TV access, actual port open, IPC, build or app change.
+
+In ignored `build/phase-2/c1-pip-player-20261217-001/`, run
+`python -B player.py` (`cf5ea4c61115`) and `python -B wrapper.py`
+(`61e01b667203`). Two passes produced identical `player.json`
+(`e38857f87214`) and `wrapper.json` (`913a9d49a8f3`). The fixtures reuse
+`role.py` (`bc6aa37fe675`) and `windows.py` (`8a926d1457ed`).
+Host checks passed with `npm.cmd run lint`, `npm.cmd run test:controls`,
+`npm.cmd test` and `git diff --check`.
+
+**Decision.** Park Starfish sink variations. Check offline whether an
+app-owned parent can legitimately host the wrapper's separate child.
+Trace the working local player's registration route against the wrapper's
+resource client and the [saved access check](../device-tests/c1-journal.md#hdmi-4-secondary-selector-read-only-check).
+Require a valid owner, distinct display context and cleanup before
+considering a physical feed test. Skip another pair trace.
 
 ### Where does the separate receiver get its index?
 

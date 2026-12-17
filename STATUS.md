@@ -19,9 +19,17 @@ In the [inset replay](docs/research/c1-hdmi-interface-map.md#can-multiview-hold-
 a separate presentation client held all three SUB_SCALER units through
 that handoff. Cleanup left HDMI 4 on MAIN. The replay assumed admission.
 Neither probe had direct media registration coverage in the saved check.
-**Next offline**, find whether an app playback path can create its own
-secondary presentation client and feed it the already-open HDMI 1 source.
-Live HDMI 1 frames on SUB0 remain unverified.
+The [native client replay](docs/research/c1-hdmi-interface-map.md#can-a-native-presentation-client-reuse-hdmi-1-on-sub0)
+showed that Starfish selects SUB0 for decoded video. With only HDMI
+resources it sent an empty request. A separate AV proxy wrapper built
+an HDMI 1 request for its own SUB0 context without opening the port.
+We supplied the source and simulated the grant. Initialization also
+reported success when registration failed.
+
+**Next offline**, compare the working local player's registration with
+the wrapper's. Can the app obtain an accepted parent and separate scaler
+client for that display context? Live HDMI 1 frames on SUB0 remain unverified.
+
 The [other C1 project](docs/research/prior-art.md#c1-hdmi-and-twitch-follow-up-2026-12-15)
 reports HDMI plus a Twitch stream and disallows two HDMI selections.
 

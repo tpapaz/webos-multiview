@@ -19,10 +19,12 @@ kept the HDMI 1 receiver record and SUB0 selector. A failed processor
 message left the same selector values. Skip another status watch,
 same-ID reconnect or default pair trace. The [inset replay](../research/c1-hdmi-interface-map.md#can-multiview-hold-a-secondary-scaler-for-an-hdmi-1-inset)
 kept a separate three-unit SUB grant and both receivers through MAIN
-takeover. It assumed registration. Before proposing a trial, identify
-an app-permitted playback path that connects the grant holder to the
-existing HDMI 1 display context and cleans up both registrations.
-Skip isolated scaler reservations and single-unit player helper calls.
+takeover. It assumed registration. The [native wrapper replay](../research/c1-hdmi-interface-map.md#can-a-native-presentation-client-reuse-hdmi-1-on-sub0)
+formatted HDMI 1 for a new SUB0 context. Initialization returned success
+even with rejected registration. Before proposing a trial, establish an
+app-permitted parent, accepted child ownership, all three SUB units and
+cleanup of the new context without closing the existing feed. Skip
+Starfish sink variations, isolated reservations and single-unit helper calls.
 A future trial must distinguish a child update from an app-wide one,
 check for policy unload and show continued receiver ownership and motion
 on SUB0 while HDMI 4 holds MAIN.
