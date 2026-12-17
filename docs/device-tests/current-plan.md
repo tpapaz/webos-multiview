@@ -17,13 +17,13 @@ evidence needed to reopen each parked trial.
 **Separate display client, offline only.** The [MAIN loss replay](../research/c1-hdmi-interface-map.md#can-hdmi-1-keep-feeding-sub0-when-hdmi-4-takes-main)
 kept the HDMI 1 receiver record and SUB0 selector. A failed processor
 message left the same selector values. Skip another status watch,
-same-ID reconnect or default pair trace. The [queue replay](../research/c1-hdmi-interface-map.md#does-the-queue-close-hdmi-1-or-give-it-main-back)
-found no immediate reclaim. Skip another synthetic scaler loss. Before
-proposing a trial, verify whether the HDMI backend keeps HDMI 1 open
-after the video disconnect, whether it prompts an early reconnect while
-HDMI 4 holds MAIN and whether MultiView owns and can remove the inset. A future
-trial would need evidence of motion and continued receiver ownership,
-including after the displaced child gets a chance to retry MAIN.
+same-ID reconnect or default pair trace. The [startup review](../research/c1-hdmi-interface-map.md#does-hdmi-4-startup-restart-or-unload-hdmi-1)
+found no automatic foreground retry or local TVRM eviction with two slots.
+Before proposing a trial, trace the second central receiver request
+offline and establish how MultiView can own and remove the inset.
+A future trial must distinguish a child update from an app-wide one,
+check for policy unload and show continued receiver ownership and motion
+on SUB0 while HDMI 4 holds MAIN.
 
 **Zoom In and AVF are parked.** The [Zoom In results](../research/c1-hdmi-interface-map.md#can-zoom-in-show-hdmi-1-while-hdmi-4-keeps-main)
 separate mirroring from independent PiP. The [AVF check](../research/c1-hdmi-interface-map.md#can-avf-select-hdmi-1-for-pip)

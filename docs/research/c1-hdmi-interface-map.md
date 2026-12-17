@@ -7,6 +7,7 @@ LG OLED C1, firmware 03.53.45. [Current status](../../STATUS.md) · [Device jour
 - [HDMI display connections and MAIN replacement](#can-a-second-display-connection-keep-hdmi-1-on-sub0)
 - [HDMI 1 feed through MAIN release](#can-hdmi-1-keep-feeding-sub0-when-hdmi-4-takes-main)
 - [Queue arbitration and HDMI 1 retry](#does-the-queue-close-hdmi-1-or-give-it-main-back)
+- [Backend close and early reconnect](#does-main-disconnect-stop-the-hdmi-1-feed-or-reconnect-early)
 - [HDMI 2 first-scaler assignment](#can-hdmi-2-select-sub0-during-setup)
 - [HDMI 1 ownership and placement](#hdmi-1-ownership-and-secondary-placement)
 - [Moving a running HDMI 1 session](#move-hdmi-1-to-sub0-before-opening-hdmi-4)
@@ -594,13 +595,191 @@ Under ignored `build/phase-2/c1-pip-queue-20261217-001/` run
 `python -B queuecheck.py <case>` for each row above. Runner SHA-256
 prefix `13e0aeff0cbd`. Repeated runs produced identical receipts.
 
-**Next offline gate.** Follow the original child disconnect and resource
-loss into the HDMI plug-in. Look for an actual caller of the port close
-path (`video-hdmi.elf`, `f6b8e5c055b4`, `0x34e48`, `0x3b9ac–0x3b9e6`)
-or a reconnect trigger while HDMI 4 still holds MAIN. Park the inset if
-the source stops or a mandatory retry displaces HDMI 4. Otherwise require
-independent app ownership, cleanup and evidence of motion before claiming
-concurrency. Skip another default pair trace or selector replay.
+**Follow-up.** The [backend and reconnect review](#does-main-disconnect-stop-the-hdmi-1-feed-or-reconnect-early)
+below checks the port close path and the displaced child's local event triggers.
+
+### Does MAIN disconnect stop the HDMI 1 feed or reconnect early?
+
+**Candidate on OLED55C14LB firmware 03.53.45, 2026-12-17.** The saved
+C1 code separates the MAIN video output disconnect from HDMI backend
+unload. The queue's policy release calls the former. It retains the
+receiver registration in the [queue replay](#does-the-queue-close-hdmi-1-or-give-it-main-back).
+No observed call proves that the physical HDMI 1 receiver keeps delivering
+frames to SUB0. An early foreground or render event can make the original
+video child request MAIN again while HDMI 4 holds it.
+
+**Exact disconnect path.** The saved policy payload addressed only HDMI 1's
+`avconnector` video ID. The child (`libav-connector.so.1`,
+`c7cffeb1437f`) sent `videooutput/disconnect` at `0x123a6` with
+source HDMI, port 3 and sink MAIN, then released MAIN_SCALER[0] at
+`0x1c314`. Port 3 is the laptop fixture's synthetic HDMI 1 context,
+not a measured kernel port. `videooutput.elf` (`e3f86a398e68`)
+parses sink and context in `VideoService::doDisconnect`
+(`0x6ec1c–0x6ed6e`), finds the client and sink
+(`0x6eeac–0x6efdc`) and calls `doDisconnectVideo` at `0x6efe0`.
+That routine clears sink state and invokes the video scaler service's
+disconnect through its virtual slot at `0x65314–0x65364`. It also
+updates subscribers at `0x6f008`. The reviewed path has no call
+into the HDMI element close routine or TVRM release.
+
+**A different close path exists.** GIBB constructs the `policyUnload`
+event in its [policy callback](#does-hdmi-4-startup-restart-or-unload-hdmi-1).
+In `libextinput-service.so.1.0.0` (`7e497c76c377`),
+`WatchPipeline::_unload` compares the supplied string with
+`policyUnload` at `0x692e8–0x692f0` and has an unload dispatch at `0x6966e`.
+`WatcherHDMI::cbPolicyUnload` at `0x8a640` branches on resource
+type. Type `0x200` calls `stopVideoSink` via
+`PipelineBase::callMethod` at `0x8a6e2–0x8a714`. The controller
+then calls `ElementController::doStop` at `0x61d40–0x61d72`.
+An unload can continue through the GIBB pipeline's element close
+(`libgibb-pipeline.so.1.0.0`, `98c22261bab5`,
+`PipelineManager::policyUnload` at `0x24324`, `Element::Base::close`
+at `0x2451e`). The HDMI element's `_close` at
+`video-hdmi.elf` (`f6b8e5c055b4`, `0x34e24–0x34e48`)
+reaches `HdmiVideoControl::hdmi_driver_close`
+(`0x3b9ac–0x3b9e6`). The saved queue handoff did not generate or
+observe `policyUnload`. The TVRM policy flow is independent of the
+media server queue in this review, so this is a possible physical
+closure path, not a demonstrated consequence of MAIN loss.
+
+**Reconnect triggers.** We passed the saved queue's `release` payload
+to the displaced child's real proxy and connector code using synthetic
+objects. We then let each later event drain its scheduled callback.
+Two repeated `videoInfo` updates via `video-sink.elf`
+(`61fcee10303e`, `setVideoInfo` at `0xa27c`) did not request
+MAIN. A single foreground status via `AVProxy::updateAppStatusCallback`
+(`libav-proxy.so.1`, `bcbd9740e258`, `0x6cd8`) did.
+So did a render-ready true update at `0x5f14`. Turning render-ready
+off and on, or background then foreground, also scheduled a new
+request. Each new request reached `libav-connector.so.1`
+`notifyActivity` at `0x1b62a` and `acquire` for exactly one
+MAIN_SCALER at `0x1b644`. This is a conditional risk. The queue
+replay emitted no foreground or render-ready change during handoff,
+and we have no saved event proving one arrives before HDMI 4 releases MAIN.
+If it does, the [fresh retry case](#does-the-queue-close-hdmi-1-or-give-it-main-back)
+shows that HDMI 1 can ask HDMI 4 to release MAIN.
+
+The ignored offline runner at
+`build/phase-2/c1-pip-backend-20261217-001/backend.py`
+uses the saved queue receipt and emits `backend.json`. Their SHA-256
+prefixes are `ab0c14f205a8` and `3e4660ff2c22`, respectively.
+Two runs produced the same receipt.
+This models the child event handlers only. The video output and backend
+paths above are static binary analysis. No TV, actual IPC, decoder,
+receiver thread, pixels or policy unload execution occurred.
+
+**Decision.** Keep the inset route offline. The queue does not itself
+close the receiver or cause an immediate retry. A separate TVRM policy
+unload or a later foreground/render event could defeat the arrangement.
+The [startup check](#does-hdmi-4-startup-restart-or-unload-hdmi-1)
+below follows the producers of these events.
+
+### Does HDMI 4 startup restart or unload HDMI 1?
+
+**No automatic trigger found in the covered paths.** OLED55C14LB,
+03.53.45, 2026-12-17. These were two separate offline ARM replays
+and a static sink review. There was no end-to-end playback. The
+[browser pair trial](../device-tests/c1-journal.md#browser-hdmi-pair--40-second-retry)
+opened HDMI 4 first, so its freeze cannot decide this reverse order.
+
+#### Which child receives foreground?
+
+The [earlier replay](#does-main-disconnect-stop-the-hdmi-1-feed-or-reconnect-early)
+supplied a foreground event directly to the displaced child. This time
+we observed what the server **sent**. We linked the two synthetic media
+records and both video children to one foreground card app, installed the
+app status callbacks and subscribed both video IDs. We reused the
+[queue fixture](#does-the-queue-close-hdmi-1-or-give-it-main-back)
+with one MAIN and three synthetic media receiver units. The fixture
+preallocates both receiver rows, supplies a successful policy reply
+and passes the prior child release list into the client and server.
+
+| Step | Observed server output |
+|---|---|
+| Associate HDMI 4's media and video IDs and subscribe its child | Only the new subscriber got its initial foreground reply. No update went to HDMI 1. |
+| Newer HDMI 4 child asks for MAIN and HDMI 1 releases it | HDMI 4 got MAIN[0]. Policy and pipeline reports identified the handoff. No app status update went to either child. |
+| Control after takeover, notify foreground for HDMI 4's child | Only HDMI 4 got a foreground update. |
+| Control after takeover, repeat foreground for the entire app | Both got foreground, even without intervening background. This could provoke the earlier MAIN retry. We supplied this app event. |
+
+Both boolean variants of `registerConnection` gave these results with
+distinct activity times. A clock control tied HDMI 1's media and video
+activity at 40000 instead of 35000 and 40000, leaving HDMI 4 at 50000
+and 60000. HDMI 4 was denied before any policy action. This is a fixture
+sensitivity, with no evidence of equal timestamps on the TV.
+
+In `libav-proxy.so.1` (`bcbd9740e258`), initialization registers and
+tracks status at `0x7114/0x7158`. In `media-server.elf` (`1f3a45553139`),
+registration checks foreground at `0x5536a` and associates the connection
+at `0x5570c`. We exercised that association in `libresource_mgr.so.1.0.0`
+(`241500b9b1ad`, `0x2ed7c`), the connection callback at server `0x20398`,
+status tracking at `0x5bce4` and publication at `0x2885c–0x289ee`.
+The controls used server `notifyForegroundCommand` at `0x58c04` and
+`notifyAppLifeStatusCommand` at `0x4de48`. The latter calls
+`updateAppStatus` at manager `0x2cfb8`. The server also observes
+application-manager events (`0x1a022/0x1a03c`, updates at
+`0x20a58/0x20aa0`). No such external producer ran here.
+
+**Render-ready, static only.** In the external-input library above,
+`HdmiController::play` finds `video-sink` in the supplied element list
+at `0x6609a–0x6609e` and starts that entry at `0x66124–0x66158`.
+`video-sink.elf` (`61fcee10303e`) constructs an AV proxy and stores it
+at instance offset `0x18c` (`0xaf18–0xaf8a`). The two direct calls to
+`setRenderReady` use that instance, true on start at `0x9c20` and false
+on stop at `0x9126`. No broadcast to another sink was found here.
+Distinct sink instances and absence of an independent restart on the TV
+remain unverified.
+
+#### Would TVRM displace the first receiver?
+
+Unlike the [earlier capacity simulation](#two-hdmi-receivers-in-the-c1-allocator),
+both requests ran with TVRM simulation **off** in an isolated guest.
+We installed the normal conflict callback from `tvrm.elf` (`82b6ef471b79`,
+`0x5f490–0x5f498`), used distinct pipeline and window names under one
+synthetic app, and requested video only, purpose 32, HDMI 1 then 4.
+
+- **Saved provider counts, four inputs and two receivers.** HDMI 1 kept
+  HDMI_INPUT[0] and VHDMIRX[0] unchanged. HDMI 4 obtained HDMI_INPUT[3]
+  and VHDMIRX[1] locally with conflict 0. No release or conflict callback
+  occurred on the second request.
+- **Artificial one-receiver control.** The policy selector at `0x44104`
+  and release routine at `0x4c6e8` ran. At `0x47e98 → 0x608d8` the
+  callback's two-resource list named HDMI 1's pipeline, HDMI_INPUT
+  and VHDMIRX. We stopped at callback entry, before IPC or a driver close.
+- **Central arbitration remains unknown.** Readiness at `0x4584c` was
+  false. The central precondition at `0x459f0` returned −4. The wrapper
+  accepted that result at `0x46818–0x46826` without reaching
+  `rmc_requestResourceToCentralRM` at `0x39f28`. Neither the local
+  success nor the separate queue fixture proves simultaneous central grants.
+
+**Where a conflict could lead.** In `libgibb-pipeline.so.1.0.0`
+(`98c22261bab5`), registration runs through `0x20dee → 0x27f32`.
+`PipelineManager::policyCallbackHandler` constructs `policyUnload` at
+`0x20ff6`, calls the service callback at `0x21152` and on zero calls
+`PipelineBase::policyUnload` at `0x2116a`. The manager can close elements
+at `0x2451e`. Element sharing affects close dispatch
+(`libelement-base.so.1.0.0`, `951ffed42164`, `0x18da8–0x18dc0`).
+Stopping the video sink alone does not demonstrate HDMI driver closure.
+
+**Reproduction.** Ignored directory `build/phase-2/c1-pip-startup-20261217-001/`.
+Run each command there. Two passes gave identical SHA-256 prefixes.
+
+| Offline command | Runner | Receipt |
+|---|---|---|
+| `python -B status.py 0 distinct` | `56d1233e9c1d` | `status0.json` · `42a0df1cbf4a` |
+| `python -B status.py 1 distinct` | same | `status1.json` · `eb52c0cdacf0` |
+| `python -B status.py 0 tie` | same | `status0-tie.json` · `78e3bc593d51` |
+| `python -B receiver.py` | `a8ef45383ae9` | `receiver.json` · `65b0ef231fe0` |
+
+Host checks passed with `npm.cmd run lint`, `npm.cmd run test:controls`,
+`npm.cmd test` and `git diff --check`. The main test suite required a
+rerun outside the sandbox after exit 3221225794. No build, packaging
+or TV access was involved.
+
+**Decision.** Skip further isolated foreground injections, receiver-count
+checks and default switches. The missing link is the central request
+for the second pipeline. Establish its actual resource list and whether
+the central decision targets HDMI 1 before treating both rows as held.
+App-owned SUB0 motion and cleanup remain separate requirements.
 
 ### Where does the separate receiver get its index?
 
