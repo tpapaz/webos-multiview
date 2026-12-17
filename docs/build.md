@@ -130,6 +130,53 @@ wsl -d Ubuntu --exec /home/tasos/.cache/webos-multiview/202608/arm-webos-linux-g
 
 The local build produced an 8,368-byte ELF32 ARM executable, SHA-256 `cc55a6296d8cb9571f902a430a136657194515d08c2f60af8929b48e454924b8`. The helper checks whether the SDK returns a nonempty pre-load media ID. Its eight-second alarm covers player construction, the getter and destruction. Its own output reports only presence or absence. This artifact has no HDMI open, selection or ownership calls. Packaging, target execution and runtime registration are unverified.
 
+## HDMI 1 on SUB0
+
+The [source](../native/phase2-hdmi-sub0/main.cpp) builds two ARM targets.
+`multiview-hdmi-sub0` contains only the status check. `sub0-picture-lab`
+includes the direct display controller and the SDK resource client. It
+has no package or launch procedure. See the [device gates](device-tests/current-plan.md#hdmi-1-alone-on-sub0).
+
+Run from the root in PowerShell with the existing WSL SDK. Create the
+ABI receipt once in a fresh ARM directory. Preserve the existing local
+receipts and package when rebuilding.
+
+~~~powershell
+$probe = 'build/phase-2/hdmi-sub0-0.1.0'
+$root = '/mnt/d/Development/webos-multiview'
+$sdk = '/home/tasos/.cache/webos-multiview/202608/arm-webos-linux-gnueabi_sdk-buildroot'
+wsl -d Ubuntu --exec cmake -S native/phase2-hdmi-sub0 -B "$probe/host" -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo "-DJSON_C_INCLUDE_DIR=$root/build/phase-2/entry-diagnostic-host-0.1.11/include"
+wsl -d Ubuntu --exec cmake --build "$probe/host"
+wsl -d Ubuntu --exec ctest --test-dir "$probe/host" --output-on-failure
+wsl -d Ubuntu --exec "$probe/host/sub0-test" --trace
+wsl -d Ubuntu --exec cmake -S native/phase2-hdmi-sub0 -B "$probe/arm" -G Ninja -DCMAKE_BUILD_TYPE=MinSizeRel "-DCMAKE_TOOLCHAIN_FILE=$sdk/share/buildroot/toolchainfile.cmake" "-DLUNA_LIBRARY=$root/build/phase-1/firmware-inspection/native-idle/libluna-service2.so.3" "-DJSON_C_LIBRARY=$root/build/phase-1/firmware-inspection/native-idle/libjson-c.so.4" "-DCLOCK_LIBRARY=$root/build/phase-2/admission-runtime-20261111/librt.so.1" "-DPTHREAD_LIBRARY=$root/build/phase-2/admission-runtime-20261111/libpthread.so.0"
+wsl -d Ubuntu --exec cmake --build "$probe/arm"
+wsl -d Ubuntu --exec python3 scripts/verify-hdmi-window-abi.py "$probe/arm/multiview-hdmi-sub0" "$probe/arm"
+wsl -d Ubuntu --exec python3 scripts/package-hdmi-clip.py --sub0-readiness
+wsl -d Ubuntu --exec python3 scripts/package-hdmi-clip.py
+npm.cmd --offline run test:controls
+npm.cmd --offline test
+npm.cmd --offline run lint
+git diff --check
+~~~
+
+**2026-12-17 local results.** CTest passed the grant, ownership, takeover,
+cancellation and teardown cases. Both ARM builds linked. Readiness passed
+65 direct imports and 10 required libraries against saved C1 providers.
+Use `arm/direct-abi.json` bound to executable SHA-256 prefix
+`130d02e6207d`. The top-level preliminary receipt predates stricter
+status parsing. The lab executable (`788242ec8108`) depends on
+`libresource_mgr_client_c.so.1` and has no C1 ABI clearance.
+
+The verified local `dist/io.github.tpapaz.multiview.hdmisub_0.1.0_arm.ipk`
+is 10,146 bytes, SHA-256
+`8f54ada732c18e60ce4f1acec8daf5ba6774ac25b584eeea78ef9289c28e6370`.
+No network attempts during packaging. The default packager reverified
+the unchanged 0.1.13 clip IPK. No TV access, install or launch.
+Host controls and the full npm suite passed. Synthetic Git for Windows
+shell checks required running the offline suite outside the sandbox.
+Repository lint and whitespace checks passed.
+
 ## HDMI 4 and silent clip probe
 
 The [0.1.13 native probe](../native/phase2-hdmi-clip/main.cpp) was built with

@@ -1604,6 +1604,64 @@ passed with `npm.cmd --offline run lint`, `npm.cmd --offline run test:controls`,
 `npm.cmd --offline test` (outside the sandbox for the synthetic shell
 tests) and `git diff --check`.
 
+### HDMI 1 on SUB0 with MAIN free
+
+**Verified offline on saved OLED55C14LB 03.53.45 code, 2026-12-17.**
+We used the [native session](../../native/phase2-hdmi-sub0/session.cpp)
+request sequence with the corrected Starfish fixture below. MAIN started
+disconnected. The service populated the registered client from the two
+update handlers. This time the replay did not write the client dimensions
+or window flag directly or call the two scaler callbacks itself.
+
+| Request | Observed result |
+|---|---|
+| Register, then connect HDMI selector 3 to SUB0 | Plane 45 in the fixture, startup mask `0x12`. |
+| `doSetVideoData` at `0x6cce4` | 1920 × 1080 at client +0x88, mask `0x10`. The request uses HDMI, 60 and progressive. |
+| `doSetDisplayWindow` at `0x708e0` | Output at client +0x9c became (480, 270, 960, 540). Mask zero. The scaler requested `setAvMute` with video mute off for the inset. |
+| Direct disconnect | True in the success fixture. SUB0 disconnected with context `unknown`. No MAIN sink writes across these steps. |
+
+The window uses `fullScreen=false` and `displayOutput` alone.
+`VideoRect::parseFromJson` reads `x`, `y`, `width` and `height`
+at `0x74f04/2e/4e/70`. The log format abbreviates the last two fields.
+The [status builder](#move-hdmi-1-to-sub0-before-opening-hdmi-4)
+uses a Boolean connected flag, context and integer source port
+(`0x6b7b6–0x6b7d6`, `0x6b912–0x6b92a`). The controller checks both
+sinks and the exact app, context, HDMI source and port before updates
+and rechecks ownership before its one direct disconnect.
+
+**Limits.** Host-generated messages used synthetic context `pane1` and
+the existing fixture's short app name for registration. JSON conversions,
+including frame rate and rectangle extraction, were modeled. Region
+checks ran with fixture limits. The replay stopped at `0x4dbb4` and
+`0x4d30c` inside the callbacks. It did not verify final update replies,
+physical geometry, applied mute, unregister or resource release. A separate
+host test supplies grants and responses. No live receiver, TV bus, HDMI 4,
+access policy change or physical motion was involved.
+
+**SDK only.** In the build SDK's `libresource_mgr_client_c.so.1`,
+create handles an absent connection ID at `0x17e8–0x1804`. The ID
+getter returns client storage at `0x2330–0x2338`. TryAcquire allocates
+the response with malloc at `0x20a0` and copies it at `0x20b8`. The
+adapter copies the ID and frees only the returned response.
+
+**Candidate.** The [ARM lab adapter](../../native/phase2-hdmi-sub0/main.cpp)
+uses the SDK C resource client to register a media pipeline and try for
+three SUB units without eviction. No AV proxy wrapper or MAIN switch.
+The [earlier manager replay](#can-multiview-hold-a-secondary-scaler-for-an-hdmi-1-inset)
+supplied the grant format used by the host test. The C wrapper's runtime
+format and availability are unknown. A powered HDMI 1 source may still
+need explicit receiver setup. A disconnected MAIN sink does not establish
+an unallocated MAIN scaler. On uncertain teardown the controller withholds
+explicit release, but process exit can release resources. Recovery remains
+unqualified. Only the [readiness package](../build.md#hdmi-1-on-sub0)
+was produced.
+
+Local evidence under `build/phase-2/hdmi-sub0-0.1.0/` (SHA-256 prefixes)
+includes `trace.txt` (dfa0e3dc33e5), `inset.py` (5d0015346974) and
+`inset.json` (a1122c070e30). The runner extends the previous
+`visibility.py` (d945489747b5) in memory. Run `python -B inset.py`
+in a fresh sibling directory with a copy of the runner and trace.
+
 ### Does releasing MAIN suppress SUB0?
 
 **Verified offline, OLED55C14LB 03.53.45, 2026-12-17.** No new
@@ -1652,8 +1710,9 @@ Supplying the two callbacks in either order produced an unmute request
 only after the second. Omitting video data or supplying zero width left
 `0x02`. Omitting the window update left `0x10`. Omitting both left
 `0x12`. Takeover preserved each mask. We supplied the client fields and
-called the scaler routines directly for these controls. Whether the app
-can populate them through its normal client remains **unknown**.
+called the scaler routines directly for these controls. The later
+[single-input prototype](#hdmi-1-on-sub0-with-main-free) reached the same
+callbacks through the service. Access on the TV remains **unknown**.
 
 **Detection controls.** A service blank and a separate VAL freeze sent
 `0x1f` and `0x53` respectively, with the selected window and on/off value.

@@ -49,8 +49,8 @@ criteria for either placement.
 
 | Milestone | Evidence needed to advance |
 |---|---|
-| 1. Establish app control offline | Demonstrate that the app's separate inset can set video data and geometry and [clear its startup mute reasons](docs/research/c1-hdmi-interface-map.md#does-releasing-main-suppress-sub0). Require app access, [exclusive teardown and bounded recovery](docs/research/c1-hdmi-interface-map.md#who-owns-the-first-inset-disconnect) with MAIN intact. Direct [HDMI 4 startup on SUB](docs/device-tests/current-plan.md#hdmi-4-on-the-secondary-scaler) and [moving the HDMI 1 child](docs/device-tests/current-plan.md#hdmi-1-move-after-startup) still lack an app-permitted caller. |
-| 2. Prove one physical source on SUB | In a separately authorized single-input trial, match the session, child and grant. Require visible motion on `SUB0`, `MAIN` free and clean restoration. A move must release the original MAIN allocation. |
+| 1. Establish app control | The [HDMI 1 prototype](docs/research/c1-hdmi-interface-map.md#hdmi-1-on-sub0-with-main-free) reached the inset unmute request offline. Verify the C1 resource client, app access, [exclusive teardown and bounded recovery](docs/research/c1-hdmi-interface-map.md#who-owns-the-first-inset-disconnect). |
+| 2. Prove one physical source on SUB | [HDMI 1 alone](docs/device-tests/current-plan.md#hdmi-1-alone-on-sub0) is first. Match the app's own grant and display context, independently verify MAIN stays free and observe live changes from the laptop in the inset. Require clean restoration. |
 | 3. Prove two physical sources together | Only after milestone 2, add the other input on MAIN. Verify overlapping receiver grants, distinct video paths, independent motion and continued playback when either pane closes. [Trial criteria](docs/device-tests/current-plan.md#hdmi-4-and-hdmi-1) |
 | 4. Qualify the target pair | Verify HDMI 1 + HDMI 2 separately before claiming that combination. Keep results specific to the tested ports, signal formats, model and firmware. |
 

@@ -1,4 +1,5 @@
-"""Package and verify the bounded HDMI 4 + silent clip probe locally."""
+"""Package the HDMI clip probe or the separate SUB0 readiness build offline."""
+import argparse
 import hashlib
 import io
 import json
@@ -8,14 +9,18 @@ import tarfile
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-OUTPUT = ROOT / 'build/phase-2/hdmi-clip-0.1.13'
-SOURCE = ROOT / 'native/phase2-hdmi-clip'
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('--sub0-readiness', action='store_true')
+SUB0 = parser.parse_args().sub0_readiness if __name__ == '__main__' else False
+OUTPUT = ROOT / 'build/phase-2' / ('hdmi-sub0-0.1.0' if SUB0 else 'hdmi-clip-0.1.13')
+SOURCE = ROOT / 'native' / ('phase2-hdmi-sub0' if SUB0 else 'phase2-hdmi-clip')
 FIXTURE = ROOT / 'build/phase-1/package-sinks'
-APP = 'io.github.tpapaz.multiview.hdmiwindow'
-VERSION = '0.1.13'
-MAIN = 'multiview-hdmi-clip'
+CLIP_APP = 'io.github.tpapaz.multiview.hdmiwindow'
+APP = 'io.github.tpapaz.multiview.hdmisub' if SUB0 else CLIP_APP
+VERSION = '0.1.0' if SUB0 else '0.1.13'
+MAIN = 'multiview-hdmi-sub0' if SUB0 else 'multiview-hdmi-clip'
 PACKAGE = ROOT / 'dist' / f'{APP}_{VERSION}_arm.ipk'
-CONTROL = ROOT / 'dist' / f'{APP}_0.1.12_arm.ipk'
+CONTROL = ROOT / 'dist' / f'{CLIP_APP}_0.1.12_arm.ipk'
 NODE = Path('/home/tasos/.cache/webos-multiview/node-v22.17.0-linux-x64/bin/node')
 
 
@@ -86,21 +91,7 @@ def record_bindings(staged, package_sha):
             stream.write('\n')
 
 
-def main():
-    receipt = OUTPUT / 'package-validation.json'
-    check(PACKAGE.exists() == receipt.exists(), 'Incomplete package or receipt slot')
-    manifest_bytes = (SOURCE / 'appinfo.json').read_bytes()
-    manifest = json.loads(manifest_bytes)
-    check((manifest['id'], manifest['version'], manifest['main'], manifest['type'], manifest['requiredACG']) ==
-          (APP, VERSION, MAIN, 'native', []), 'Unexpected manifest')
-    binary = (OUTPUT / 'arm' / MAIN).read_bytes()
-    abi_bytes = (OUTPUT / 'direct-abi.json').read_bytes()
-    abi = json.loads(abi_bytes)
-    check(abi['status'] == 'passed_direct_executable_abi' and abi['binarySha256'] == sha(binary),
-          'Missing direct ABI validation for this binary')
-    control = sha(CONTROL.read_bytes())
-    check(control == 'cb7ec17381a23526299545300f5437c3d1fbeb12e45f1466adc05a71ec829e4f',
-          'Single-input control differs from the retained receipt')
+def clip_files():
     media = (FIXTURE / 'clip-b.h264').read_bytes()
     index = (FIXTURE / 'clip-b.frames').read_bytes()
     check(sha(media) == 'aefafa4fd29d635aaddb885d88c9a03d02e3539673feef2683e102f2c8e5ca34' and
@@ -109,12 +100,34 @@ def main():
     sizes = [int(value) for value in index.split()]
     check(len(sizes) >= 240 and all(0 < n <= 256 * 1024 for n in sizes) and sum(sizes) == len(media),
           'Invalid clip packet index')
+    return {'clip-b.h264': (media, 0o644), 'clip-b.frames': (index, 0o644)}, len(sizes)
+
+
+def main():
+    receipt = OUTPUT / 'package-validation.json'
+    check(PACKAGE.exists() == receipt.exists(), 'Incomplete package or receipt slot')
+    manifest_bytes = (SOURCE / 'appinfo.json').read_bytes()
+    manifest = json.loads(manifest_bytes)
+    check((manifest['id'], manifest['version'], manifest['main'], manifest['type'], manifest['requiredACG']) ==
+          (APP, VERSION, MAIN, 'native', []), 'Unexpected manifest')
+    binary = (OUTPUT / 'arm' / MAIN).read_bytes()
+    abi_bytes = ((OUTPUT / 'arm' if SUB0 else OUTPUT) / 'direct-abi.json').read_bytes()
+    abi = json.loads(abi_bytes)
+    check(abi['status'] == 'passed_direct_executable_abi' and abi['binarySha256'] == sha(binary),
+          'Missing direct ABI validation for this binary')
+    control = sha(CONTROL.read_bytes())
+    check(control == 'cb7ec17381a23526299545300f5437c3d1fbeb12e45f1466adc05a71ec829e4f',
+          'Single-input control differs from the retained receipt')
+    if SUB0:
+        check(b'getStatus' in binary and not any(name in binary for name in
+              (b'SUB_SCALER', b'ResourceManagerClient', b'setDisplayWindow', b'setVideoData')),
+              'Unexpected picture code in readiness binary')
+    fixtures, packets = ({}, 0) if SUB0 else clip_files()
     staged = {
         'appinfo.json': (manifest_bytes, 0o644),
         MAIN: (binary, 0o755),
         'icon.png': ((ROOT / 'apps/probe-ui/icon.png').read_bytes(), 0o644),
-        'clip-b.h264': (media, 0o644),
-        'clip-b.frames': (index, 0o644),
+        **fixtures,
     }
     if PACKAGE.exists():
         package_sha = sha(verify_archive(PACKAGE, staged))
@@ -151,7 +164,7 @@ def main():
         'packageBytes': len(package_bytes),
         'binarySha256': sha(binary),
         'directAbiSha256': sha(abi_bytes),
-        'clipPackets': len(sizes),
+        'clipPackets': packets,
         'offlineNetworkAttempts': 0,
         'tvConnections': 0,
     }

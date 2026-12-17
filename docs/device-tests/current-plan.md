@@ -10,6 +10,45 @@ one source closes.
 The [C1 readiness table](../../STATUS.md#c1-trial-readiness) lists the
 evidence needed to reopen each parked trial.
 
+## HDMI 1 alone on SUB0
+
+**Next step, read-only.** On the awake C1 in normal use, check for
+`/usr/lib/libresource_mgr_client_c.so.1` and its resolved provider using
+the [bounded read procedure](../safety.md#standing-read-only-permission).
+Compare the ARM ABI and exports with the picture build locally. Check the
+app's declared access to resource registration, non-evicting acquisition,
+release and the six display methods plus status. Stop on missing coverage.
+No install, input switch, resource request, policy edit or launch in this step.
+
+**Readiness package, pending separate approval.** Preserve the installed
+controls. Verify the [package receipt](../build.md#hdmi-1-on-sub0) before
+installing the separate `.hdmisub` app. With Home visible and no playback,
+launch once. It makes one status query as itself. A blue outline marks
+startup, green means both sink records look vacant, amber means busy or a
+stale context, red means no usable answer. Early exit or a persistent blue
+outline is inconclusive. Back exits. Expect automatic exit after about
+five seconds of indication. Confirm normal viewing, audio and remote
+control. Green cannot prove an available scaler or permission to write.
+
+**Picture test is blocked.** First verify the resource response shape,
+app admission, independent MAIN holder observation and bounded cleanup
+after a rejected or missing disconnect, including process exit. The lab
+binary has no qualified recovery in that case. Do not install or run it.
+
+When qualified and separately authorized, use one laptop on HDMI 1
+at fixed 1920 × 1080 progressive 60 Hz with a moving clock. Start from
+Home with MAIN and SUB0 idle. Do not switch to HDMI 1 first. Match the
+fresh three-unit SUB grant and the app's SUB0 context to HDMI selector 3.
+Check the MAIN holder independently before, during and after the inset.
+Move the laptop pointer on cue during the observation interval. Require
+both fresh motion and that response inside the centered rectangle.
+Stop on focus loss, Back, MAIN activity, ownership change or timeout.
+Require a matched disconnect reply, independent disconnection evidence,
+grant release and normal viewing, audio and controls after exit.
+No blind retry. If the grant and geometry are correct but the picture
+is missing, establish whether HDMI 1 has a live receiver without a MAIN
+switch before any HDMI 4 work.
+
 ## HDMI 4 and HDMI 1
 
 **Pass condition.** The owner sees different content advancing on both inputs during the same interval. Closing either pane leaves the other advancing. After exit the owner confirms normal viewing, sound and remote control.
@@ -44,8 +83,8 @@ visible motion on each input across takeover.
 
 The [Starfish display replay](../research/c1-hdmi-interface-map.md#does-releasing-main-suppress-sub0)
 preserved the inset's prior state, including existing suppression.
-First verify offline that the inset's own context supplies video dimensions
-and a nonempty SUB0 window through the service and requests unmute.
+The [single-inset replay](../research/c1-hdmi-interface-map.md#hdmi-1-on-sub0-with-main-free)
+reached that request through the service with MAIN disconnected.
 Distinguish a request from applied mute state. A successful connect,
 cached flags or an unmute request alone cannot establish visibility.
 No device trial is ready.

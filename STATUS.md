@@ -8,7 +8,21 @@ showed a handoff. HDMI 4 froze while HDMI 1 played and resumed when HDMI 1
 closed. The only pair verified moving together in our app is two local clips.
 [HDMI pair](docs/device-tests/c1-journal.md#browser-hdmi-pair--40-second-retry) · [Local control](docs/device-tests/c1-journal.md#phase-1)
 
-**A separate HDMI 1 inset remains a candidate. Keep TV trials paused.**
+**Current target is HDMI 1 alone on SUB0 with MAIN free.** A separate
+[native prototype](native/phase2-hdmi-sub0/session.cpp) now builds for ARM.
+In the [saved display service](docs/research/c1-hdmi-interface-map.md#hdmi-1-on-sub0-with-main-free),
+its two updates established a 960 × 540 rectangle and requested unmute
+without connecting MAIN. The app supplies a selector and fixed 1080p60
+metadata. It does not open a receiver. Whether a powered laptop can feed
+that path without an HDMI switch is the main unknown.
+
+**Next is a [read-only TV compatibility check](docs/device-tests/current-plan.md#hdmi-1-alone-on-sub0).**
+Only the status reader (`.hdmisub` 0.1.0) is ABI-checked and packaged.
+The picture binary needs the C resource client, normal app access and
+confirmed recovery. Neither binary has run on the TV. Keep active trials
+paused and preserve the installed prototypes.
+
+**A separate HDMI 1 inset remains a candidate for the pair.**
 In the [linked C1 replay](docs/research/c1-hdmi-interface-map.md#can-hdmi-4-get-a-central-receiver-while-hdmi-1-keeps-its-own),
 the central manager granted HDMI 4 VHDMIRX[1] while HDMI 1 held
 VHDMIRX[0] and MAIN. Both receiver grants survived the MAIN handoff.
@@ -50,11 +64,6 @@ returned the handler's result with SUB held offline. Wrapper shutdown
 sent its own disconnect and could remove a replacement using the same
 context. A persistent reset failure left the lower layer connected.
 Missing replies hid both success and failure. MAIN records stayed intact.
-
-**Next offline**, check whether the registered inset client can supply
-both updates through the saved service handlers, establish a nonempty
-SUB0 rectangle and request unmute while HDMI 4 keeps MAIN. Park wrapper
-cleanup variations until a single owner can control teardown and recovery.
 
 The [other C1 project](docs/research/prior-art.md#c1-hdmi-and-twitch-follow-up-2026-12-15)
 reports HDMI plus a Twitch stream and disallows two HDMI selections.
