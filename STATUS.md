@@ -30,17 +30,23 @@ MAIN records. When disconnect was lost or the driver rejected it, the
 lower video layer stayed connected even though unregister and finalize
 reported success. The replay supplied the source and modeled hardware.
 
-**The wrapper cannot reliably confirm that SUB0 disconnected.** In the
-[pre-removal checks](docs/research/c1-hdmi-interface-map.md#can-the-app-confirm-sub0-disconnected-before-removing-the-client)
-all seven cases released SUB and gave the same callback. A rejected
-reset left the pane name in place and the lower layer connected. A
-second disconnect then reported “Video not connected”. HDMI 4 kept MAIN
-in the replay. Keep the inset trial paused.
+**The kernel kept querying HDMI 1 for SUB0 after HDMI 4 took MAIN.**
+In the [offline timing replay](docs/research/c1-hdmi-interface-map.md#does-sub0-still-query-hdmi-1-after-main-takeover),
+changing HDMI 1's synthetic receiver data sent a format change for SUB0
+alone. The getter still returned the old size immediately after receiver
+deactivation. A rejected format command also updated the cached size.
+Fresh receiver updates and two moving pictures remain unverified.
 
-**Next offline**, check whether the app can own the first display
-disconnect and receive its reply while holding the grant. Establish how
-to handle a failed reset without touching MAIN or losing the client.
-Skip wrapper retries and status-only checks.
+**Cleanup remains unsafe to test.** A [direct first disconnect](docs/research/c1-hdmi-interface-map.md#who-owns-the-first-inset-disconnect)
+returned the handler's result with SUB held offline. Wrapper shutdown
+sent its own disconnect and could remove a replacement using the same
+context. A persistent reset failure left the lower layer connected.
+Missing replies hid both success and failure. MAIN records stayed intact.
+
+**Next offline**, follow the HDMI 1 receiver thread through MAIN takeover.
+Determine whether fresh HDMI 1 samples still update SUB0 without muting
+either source. Compare against stopped updates. Park wrapper cleanup
+variations until a single owner can control teardown and recovery.
 
 The [other C1 project](docs/research/prior-art.md#c1-hdmi-and-twitch-follow-up-2026-12-15)
 reports HDMI plus a Twitch stream and disallows two HDMI selections.

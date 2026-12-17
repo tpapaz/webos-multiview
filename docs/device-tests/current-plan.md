@@ -28,13 +28,19 @@ rule out using the wrapper callback, SUB release, an inactive status or
 “Video not connected” to authorize unregister. Before a trial, establish
 app access, source continuity, a fresh reply to the inset's own request
 and independent evidence of teardown before releasing SUB and removing
-the client. Missing or rejected replies require a bounded recovery path
-that preserves MAIN. Do not infer success from finalize.
+the client. The [direct request replay](../research/c1-hdmi-interface-map.md#who-owns-the-first-inset-disconnect)
+showed that wrapper shutdown can disconnect a new inset under a reused
+context. Require one teardown owner and bounded recovery for rejected
+or missing replies with MAIN intact. Do not reuse a pending context,
+reconnect to force a reset or infer success from finalize.
 Keep the parent alive through child cleanup. Skip blind retries, Starfish
 sink variations, isolated reservations and single-unit helper calls.
 A future trial must distinguish a child update from an app-wide one,
 check for policy unload and show continued receiver ownership and motion
-on SUB0 while HDMI 4 holds MAIN.
+on SUB0 while HDMI 4 holds MAIN. The [timing controls](../research/c1-hdmi-interface-map.md#does-sub0-still-query-hdmi-1-after-main-takeover)
+show why cached dimensions cannot establish either. First check offline
+that HDMI 1 continues to produce fresh updates without a mute or a
+return to MAIN. No device trial is ready.
 
 **Zoom In and AVF are parked.** The [Zoom In results](../research/c1-hdmi-interface-map.md#can-zoom-in-show-hdmi-1-while-hdmi-4-keeps-main)
 separate mirroring from independent PiP. The [AVF check](../research/c1-hdmi-interface-map.md#can-avf-select-hdmi-1-for-pip)

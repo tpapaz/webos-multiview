@@ -8,6 +8,7 @@ LG OLED C1, firmware 03.53.45. [Current status](../../STATUS.md) · [Device jour
 - [HDMI 1 feed through MAIN release](#can-hdmi-1-keep-feeding-sub0-when-hdmi-4-takes-main)
 - [Queue arbitration and HDMI 1 retry](#does-the-queue-close-hdmi-1-or-give-it-main-back)
 - [Backend close and early reconnect](#does-main-disconnect-stop-the-hdmi-1-feed-or-reconnect-early)
+- [First disconnect and wrapper shutdown](#who-owns-the-first-inset-disconnect) · [HDMI timing through MAIN takeover](#does-sub0-still-query-hdmi-1-after-main-takeover)
 - [HDMI 2 first-scaler assignment](#can-hdmi-2-select-sub0-during-setup)
 - [HDMI 1 ownership and placement](#hdmi-1-ownership-and-secondary-placement)
 - [Moving a running HDMI 1 session](#move-hdmi-1-to-sub0-before-opening-hdmi-4)
@@ -1378,12 +1379,155 @@ Two passes matched all eight receipts, including `duplicate.json`
 `npm.cmd run test:controls`, `npm.cmd test` and `git diff --check`.
 No TV connection, app build or package change.
 
-**Decision.** Park wrapper-led teardown. Next investigate whether an
-app-owned display client can retain SUB and receive the **first** disconnect
-reply directly, with a way to resolve rejection or timeout before removal.
-Check for an automatic second disconnect on wrapper shutdown. The earlier
-[native group coverage](../device-tests/c1-journal.md#live-tuner-and-secondary-output-read-only-checks)
-does not establish runtime access for this client. Keep TV trials paused.
+**Decision.** Park wrapper-led teardown. The [direct request](#who-owns-the-first-inset-disconnect)
+below tests a different order.
+
+### Who owns the first inset disconnect?
+
+**Verified offline, OLED55C14LB 03.53.45, 2026-12-17.** The guest called
+the display handler directly and saw its result with SUB still held. The
+wrapper still believes it owns a connected inset. **Finalize sends its
+own disconnect.** There is no demonstrated exclusive handoff or reliable
+recovery. Keep this combination **unsafe_to_test** on the TV.
+
+We kept the [linked wrapper](#can-the-wrapper-add-and-remove-hdmi-1-while-hdmi-4-keeps-main)
+ready and submitted only the registered inset context and SUB0 to
+`videooutput.elf` (`e3f86a398e68`, `0x6ec1c`, fields at
+`0x6ed12/0x6ed48`). The guest read the fresh handler result directly
+instead of the connector's cached result. It checked the server after
+each direct step, including the simulated deadline. SUB indices 2, 1, 0
+remained assigned to the inset, both receivers and HDMI 4's MAIN[0]
+stayed allocated, and the queue was empty. There was no competing policy
+event. The grant was held by leaving the wrapper alone. The app did not
+acquire a lock against release.
+
+| Case | Direct result before wrapper cleanup | Wrapper disconnect and final lower state | JSON SHA-256 prefix |
+|---|---|---|---|
+| `ok` | True, VAL clear | Finalize got 68, still clear | `56284e2708cd` |
+| `queued` | True, VAL clear | Ready false got 68, then finalize sent no third request | `f3b88236c261` |
+| `wrong` | Other registered context rejected with 69, VAL on | Correct context succeeded, clear | `9ec5acabb2dd` |
+| `reset` | Source reset rejected with 20, VAL on | 68, still on | `07ac63b4d4e4` |
+| `rebind` | 20, same inset reconnected, new disconnect succeeded after fault cleared | 68, clear | `74fb65a3ffa7` |
+| `persistent` | Same sequence with fault retained, second reset returned 20 | 68, still on | `bb374da4627c` |
+| `pending` | No delivery by deadline, VAL on | Wrapper reached service first and cleared it | `41324e1c43bb` |
+| `missing` | Delivered, reply withheld, VAL clear | 68, clear | `d6cd01e9a441` |
+| `late` | No delivery by deadline, then original request delivered successfully before finalize | 68, clear | `7b5bad00469e` |
+| `stale` | True, then a fresh connection under the same context | Old wrapper disconnected the replacement successfully | `dc58a4e2c97a` |
+
+**Why recovery remains open.** On error 20 the service cleared its active
+bit but retained the context. Reconnecting restored the bit. VAL already
+considered the sink connected and returned early (`344afde92a52`,
+`0x1e8c4–0x1e8cc → 0x1e986`). No new input command ran. The plane output
+still held the guest's sentinel 999. This only allowed another reset to
+reach VAL. It did not demonstrate restored video. A persistent failure
+survived removal. Reconnecting to an occupied sink can displace its
+owner at `0x702d0`. Do not use this control as a recovery procedure.
+
+The two missing replies were indistinguishable to the caller at deadline.
+Only the guest knew VAL's state. A late reply was scheduled explicitly,
+without testing real cancellation or delivery after shutdown. The handler
+checked active state and context (`0x6eeb8–0x6ef0a`, `0x6f1c2–0x6f1cc`).
+Reusing the same name let the old wrapper remove a newer connection.
+Neither 68 nor a timeout authorizes release, unregister or context reuse.
+
+In all ten shutdown controls, the wrapper emitted one disconnect at
+`0x123a6` and released SUB regardless of its result. Direct finalize
+entered the wrapper at `0x3804`. Its [connector](#firmware-references-and-limits)
+called disconnect at `0x1cc02` after the resource-finalize call.
+With ready false the queued path ran first. All ten unregistered and
+returned finalize success. MAIN sink and client writes were zero. These
+are forced offline endings to expose the failure state. Resource-client
+finalization was stubbed and server unregister explicit. Full destructor,
+process death, hardware state and uninterrupted MAIN playback are unknown.
+
+**App access is a candidate.** The [native group check](../device-tests/c1-journal.md#live-tuner-and-secondary-output-read-only-checks)
+covers display disconnect. The [existing native adapter](../../native/phase2-hdmi-dispatch/adapter.h#L34-L60)
+has one-reply callbacks and cancellation for the HDMI control. No display
+call was added. The guest modeled typed parsing, reply construction and
+transport. Actual bus admission, sender checks, delivery to our app and
+independent lower-layer confirmation remain unverified. A future caller
+would need a fresh request correlation and exclusive control of teardown.
+
+**Reproduce offline.** In ignored `build/phase-2/c1-pip-first-20261217-001/`
+run `python -B first.py CASE` for the ten keys above. Script
+`9ee73b65dbce` reuses `linked.py` (`90647538aab9`) and its pinned inputs.
+Two passes matched. Park further wrapper variations until a different
+ownership or recovery mechanism is identified.
+
+### Does SUB0 still query HDMI 1 after MAIN takeover?
+
+**Verified offline, OLED55C14LB 03.53.45, 2026-12-17.** The saved
+kernel's periodic video task continued to request HDMI 1 timing for SUB0
+while MAIN requested HDMI 4. A change to HDMI 1 alone produced a separate
+inset format command. **Live frames remain unknown.** Two controls show
+why correct-looking timing can coexist with a stopped or failed path.
+
+We extended the [port selection replay](#display-and-receiver-checks)
+in a separate ARM64 guest. We ran the periodic task between display
+input changes, keeping one kernel state. We supplied synthetic receiver
+records, including readiness and dimensions, and ran the saved stable
+timing getter. The [jack mapping](#what-does-the-native-callers-fixed-port-5-select)
+puts HDMI 1 on hardware port 3 and HDMI 4 on port 0. The global input
+field held the one-based value 1 after selecting port 0. The periodic
+task used the individual window selectors.
+
+| Stage in `stable` | MAIN query and returned size | SUB0 query and returned size |
+|---|---|---|
+| HDMI 1 alone, then inset added | Port 3, 1920 × 1080 | Initially none, then port 3, 1920 × 1080 |
+| MAIN disconnected | None | Port 3, 1920 × 1080 |
+| HDMI 4 on MAIN | Port 0, 3840 × 2160 | Port 3, 1920 × 1080 |
+| Change only port 3's synthetic timing | Port 0, 3840 × 2160 | Port 3, 1280 × 720 |
+| Deactivate port 3, read immediately | Port 0, 3840 × 2160 | Port 3, **still 1280 × 720** |
+| Separately clear port 3's byte +0xe93 | Port 0, 3840 × 2160 | Port 3, success with **0 × 0** |
+
+**Receiver control.** The input disconnect cleared port 3's activation
+byte +0xea9. The getter still returned the previous dimensions before any
+receiver thread could invalidate them. We manually cleared +0xe93 for
+the final control. Neither the duration of retained timing nor the real
+effect of MAIN loss on either byte is known.
+
+**Presentation control.** With MAIN unchanged, the 720p change sent
+processor messages 0x35 and 0x0d for window 1 alone. In `timing`, a
+second guest with simulated timing replies, we rejected the 0x0d format
+message. The call returned −1 and skipped the O20 setter. Both the
+per-window resource record and the timing getter nevertheless reported
+1280 × 720. The next unchanged poll sent no replacement. A further size
+change reached the setter. A failed timing read zeroed only SUB0's
+dimensions and a restored reply repopulated them. A cached size cannot
+confirm processor acceptance, signal lock or motion.
+
+**Saved `kernel.Image` (`10adace3603b`) offsets**
+
+| Path | Evidence |
+|---|---|
+| Select and poll | `vsc_set_input` stores the HDMI port per window at `0x66a248–0x66a25c` and commits the descriptor on success at `0x66a0c0–0x66a0e4`. `vsc_v4l2_vp_thread` walks four records at `0x66c04c–0x66c07c`. The HDMI branch reads the selected byte at `0x668f2c` and follows `0x668f3c → 0x6545b0 → 0x792ff0 → 0x6f7490`. |
+| Receiver | The chip branch above 0x249f binds `HDMI21_HAL_Rx_Get_StableTimingInfo` at `0x6f6878–0x6f6884`, `0x6f696c–0x6f699c`. The getter indexes rows at `0x7415ec–0x741620`, checks readiness through `0x741774–0x741814` and uses +0x6dc/+0x6d0 at `0x741ee8`. Input select `0xb316cc–0xb316f0` and disconnect `0x793920–0x793928` call the separate activation setter `0x73a290`. |
+| Format | `0x669008–0x66901c` sends the 100-byte request and continues without checking the result. `_ioctl_source` copies it by window before calling `DE_IO_SetCviSrcType` at `0x63fdcc–0x63fdfc`. Message calls at `0x64393c/0x643988` precede HAL dispatch at `0x643998 → 0x64c710`. The O20 routine copies to one shared last-request location at `0x681724–0x681730`. The periodic cache write and getter are separate at `0x668ce8–0x668d24` and `0x66c3e8`. |
+
+**Limits and reproduction.** In the same ignored directory run
+`python -B stable.py` and `python -B timing.py`. Script → JSON SHA-256
+prefixes are `27732f6079d1 → 839825a53875` and
+`d8e50bfe91ef → 80a122a01cb4`. Both ran twice with matching receipts.
+The guests reused `route.py` (`56887257c2c7`), modeled initialization,
+hot plug, ancillary format and active-window checks, picture processing,
+input selection acknowledgments and processor replies. They did not
+run the receiver update loop, real IPC, physical inputs or pixel output.
+The display client and kernel tests were separate. No TV access, app
+build, package change or new device observation.
+Host checks passed with `npm.cmd run lint`, `npm.cmd run test:controls`,
+`npm.cmd --offline test` and `git diff --check`. The full suite passed
+outside the sandbox after the sandboxed `npm.cmd test` failed in the
+synthetic Git for Windows pipeline checks.
+
+**Next experiment.** Test the producer of the timing records. Follow
+the HDMI 1 receiver thread through HDMI 4 startup with fresh changing
+input samples, then suppress only HDMI 1 updates as a control. Trace the
+stable timing writer (`0x73e980`, calls including `0x750dec/0x7518dc`),
+local video mute (`0x73a690 → 0x762790`) and the resulting SUB0 format
+command in one run. Require a fresh port 3 update after takeover and
+unchanged port 0 output. Stop if the producer stalls, mutes or redirects
+the source. Even a pass leaves physical motion for a later authorized
+trial after app access and safe teardown are established.
 
 ### Where does the separate receiver get its index?
 
