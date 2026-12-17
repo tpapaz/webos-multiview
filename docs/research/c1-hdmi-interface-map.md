@@ -10,6 +10,7 @@ LG OLED C1, firmware 03.53.45. [Current status](../../STATUS.md) · [Device jour
 - [Backend close and early reconnect](#does-main-disconnect-stop-the-hdmi-1-feed-or-reconnect-early)
 - [First disconnect and wrapper shutdown](#who-owns-the-first-inset-disconnect) · [HDMI timing through MAIN takeover](#does-sub0-still-query-hdmi-1-after-main-takeover)
 - [Fresh receiver samples and video mute](#does-hdmi-1-produce-fresh-timing-for-sub0)
+- [Display mute, blank and freeze through takeover](#does-releasing-main-suppress-sub0)
 - [HDMI 2 first-scaler assignment](#can-hdmi-2-select-sub0-during-setup)
 - [HDMI 1 ownership and placement](#hdmi-1-ownership-and-secondary-placement)
 - [Moving a running HDMI 1 session](#move-hdmi-1-to-sub0-before-opening-hdmi-4)
@@ -362,7 +363,7 @@ come from the LG headers cited there.
 
 | Saved image and location | Observed in the isolated guest |
 |---|---|
-| `videooutput.elf` (`e3f86a398e68`), `doConnect` at `0x6fd58–0x6fdea`, HDMI descriptor at `0x6feee–0x6fef8` | Selects the target sink and calls `setDualVideo(true)` for SUB. In `val-starfish.elf` (`344afde92a52`), `setDualVideo` at `0x1b880–0x1b882` just returns success. |
+| `videooutput.elf` (`e3f86a398e68`), `doConnect` at `0x6fd58–0x6fdea`, HDMI descriptor at `0x6feee–0x6fef8` | Selects the target sink and calls the service's `setDualVideo(true)` for SUB. The [Starfish branch](#does-releasing-main-suppress-sub0) skips the VAL setter. The older guest selected the alternate branch where VAL at `0x1b880–0x1b882` just returns success. |
 | VAL `connect` at `0x1e89c`, `0x1e9f6–0x1ea12`, `0x1e904–0x1e928` | On SUB0, sends property `(1,2,2)` before HDMI input `(3,3,1)`. The HDMI 4 MAIN input is `(3,0,1)`. The middle values are the [observed jack mappings](#what-does-the-native-callers-fixed-port-5-select). |
 | `kernel.Image` (`10adace3603b`), `vsc_set_ext_ctrl` → `vsc_set_sub_mode` at `0x664f18`, `0x66a618`, `0x66a8a8–0x66a8d0` | The non-mirror path sends mode 1 (PiP) and window 1 at `0x66a6dc` and `0x66a6f0`. |
 | Same image, `vsc_set_input` at `0x669fb8`, `0x66a03c`, `0x66a248–0x66a25c` | At the lower call boundary `0x66a0c0`, HDMI 1 on SUB0 produced five words `(1,6,1,3,3)`. HDMI 4 on MAIN produced `(0,6,0,0,0)`. |
@@ -619,9 +620,10 @@ not a measured kernel port. `videooutput.elf` (`e3f86a398e68`)
 parses sink and context in `VideoService::doDisconnect`
 (`0x6ec1c–0x6ed6e`), finds the client and sink
 (`0x6eeac–0x6efdc`) and calls `doDisconnectVideo` at `0x6efe0`.
-That routine clears sink state and invokes the video scaler service's
-disconnect through its virtual slot at `0x65314–0x65364`. It also
-updates subscribers at `0x6f008`. The reviewed path has no call
+That routine clears sink state and invokes VAL disconnect at `0x65344`.
+The [Starfish check](#does-releasing-main-suppress-sub0) also found a
+separate scaler callback before this step. The service updates
+subscribers at `0x6f008`. The reviewed path has no call
 into the HDMI element close routine or TVRM release.
 
 **A different close path exists.** GIBB constructs the `policyUnload`
@@ -1229,8 +1231,10 @@ The original HDMI 1 display client started inactive. No HDMI port reopened.
 After establishing MAIN, write monitors saw **zero writes** to its
 108-byte sink and 200-byte client records. All subsequent plane-specific
 mode, window, input and disconnect operations targeted plane 1. The
-service also toggled dual video. The saved VAL entry at `0x1b880`
-immediately returns 1. We checked the two receiver rows, HDMI 4's
+service also toggled dual video. This fixture supplied provider type 0.
+The [type 2 replay](#does-releasing-main-suppress-sub0) below corrects
+that assumption for the saved Starfish library and adds scaler callbacks.
+We checked the two receiver rows, HDMI 4's
 MAIN_SCALER[0], the empty queue and all three free SUB units after release.
 
 #### Cleanup controls
@@ -1600,15 +1604,100 @@ passed with `npm.cmd --offline run lint`, `npm.cmd --offline run test:controls`,
 `npm.cmd --offline test` (outside the sandbox for the synthetic shell
 tests) and `git diff --check`.
 
-**Next experiment, offline.** Trace the HDMI 1 child's MAIN release
-through display blanking, mute and freeze while the separate SUB0
-client remains attached. Determine whether the request targets the
-old window, the shared source or the inset. Follow the actual caller
-to the window and processor command, using an explicit SUB0 freeze
-as a detection control. Candidate kernel sites are `vsc_set_mute`
-(`0x66add8 → 0x66aea0`) and `vsc_set_freeze` (`0x66af40 → 0x66afb8`).
-Neither was established as a release target by this timing replay.
-An unresolved target or a stuck inset blocks a trial.
+### Does releasing MAIN suppress SUB0?
+
+**Verified offline, OLED55C14LB 03.53.45, 2026-12-17.** No new
+suppression of the separate inset appeared in the replayed paths.
+HDMI 1's MAIN disconnect requested video mute for its old context only.
+Neither release nor HDMI 4 startup sent a SUB0 mute, window blank or
+freeze. An inset that had requested unmute kept its clear state. An
+already suppressed inset stayed suppressed. **Physical visibility is
+unknown.** The AV mute manager and display processor did not run.
+
+**Correction to earlier fixtures.** The older service guest returned
+zero for the provider query and left the component pointer empty.
+The saved Starfish VAL virtual slot +0x10 returns **2**. That branch
+skips the VAL dual-video setter and runs an adaptive-mode reset and
+a scaler disconnect before VAL disconnect. We restored the two separate
+Starfish scaler objects and followed the saved virtual calls. The earlier
+[cleanup results](#can-the-wrapper-add-and-remove-hdmi-1-while-hdmi-4-keeps-main)
+remain specific to their fixtures. This run checked successful removal
+on the corrected branch. It did not requalify any failure recovery.
+
+**One continuous display sequence.** We passed the [displaced child's
+saved request](#displaced-child-and-resource-manager) to the service
+with HDMI 1 on MAIN and a distinct registered client on SUB0, both
+selecting HDMI port 3. Client names below are synthetic. Scaler ports
+0 and 1 designate windows. They are separate from physical input indices.
+
+| Step | Saved code's output |
+|---|---|
+| Register and connect `pane1` | Registration requested video mute. Connection associated `pane1` with scaler 1, requested mute and left the SUB0 mute mask at `0x12`. |
+| Supply both inset updates | With nonzero dimensions for video data and the first display-window flag set, the mask reached zero. The client requested `setAvMute` with `muteOn=false` for `pane1`. |
+| Release `laptop` on MAIN | Reset adaptive mode on window 0 (processor message `0x57`, word 0). Requested video mute for `laptop`, removed its scaler association and sent source reset `0x52 [0,0,0,0,0]`. VAL flags became 0, 1. |
+| Connect `ps5` on MAIN | Assigned scaler 0 and sent `0x52 [0,6,0,0,0]`. The new MAIN client requested mute, then unmute on its own updates. VAL flags became 1, 1. |
+
+During release, takeover and the new MAIN updates, write hooks saw
+**zero writes** to the inset client, sink, scaler object, VAL connection
+flag, kernel VSC window row or monitored display blank and freeze fields.
+The adaptive reset also re-entered the O20 setter with the shared last
+CVI format. We tested both window indices in that record. Even with
+window 1 there, the setter copied the record without sending another
+format, blank or freeze message. The effect inside the processor is unknown.
+
+**The inset has its own startup mute.** With other mute reasons inactive,
+the video-data callback cleared bit 1 only when both dimensions were
+nonzero. The display-window callback cleared bit 4 when its flag was set.
+Supplying the two callbacks in either order produced an unmute request
+only after the second. Omitting video data or supplying zero width left
+`0x02`. Omitting the window update left `0x10`. Omitting both left
+`0x12`. Takeover preserved each mask. We supplied the client fields and
+called the scaler routines directly for these controls. Whether the app
+can populate them through its normal client remains **unknown**.
+
+**Detection controls.** A service blank and a separate VAL freeze sent
+`0x1f` and `0x53` respectively, with the selected window and on/off value.
+We exercised each window independently. Holding both on SUB0 across
+takeover preserved both flags until explicit clearance. Rejecting both
+processor calls returned service error 20 for blank and −1 for freeze,
+yet both sets of cached flags read on. Separately disconnecting `pane1`
+after takeover requested mute for `pane1`, wrote the watched inset records
+and sent `0x57 [0x10000]` and `0x52 [1,0,1,0,0]`. MAIN stayed connected.
+The explicit control calls do not imply that MultiView can issue them.
+
+**Saved image offsets**
+
+| Image and path | Evidence |
+|---|---|
+| `val-starfish.elf` (`344afde92a52`) | `val_impl` vtable VA `0x407d0`, slot `0x407e8 → 0x15afc`. Video slots `0x40e7c/0x40e98/0x40eb0` resolve to disconnect, blank and setParam. AdaptiveStream dispatch `0x1fae0–0x1fb78 → 0x13ef8` uses control `0x982908`. Blank `0x1e832 → 0x139ec` uses `0x980923`. Freeze `0x13ca0` uses `0x982901`. |
+| `videooutput.elf` (`e3f86a398e68`) | Starfish constructor `0x3de48–0x3de66` and getters `0x3db34/0x3db38` separate scalers at +8 and +0xc58. Provider checks `0x652fa–0x652fe`, `0x6fd9c`, `0x6f1de`. Adaptive request `0x6f1e6–0x6f250`, client lookup and scaler dispatch `0x6f3bc–0x6f3fa` or `0x6f4ce–0x6f4d8`. MAIN disconnect requests reason 0 at `0x4f616`, then updates the association at `0x4f65e`. |
+| Same service, mute | Registration `0x3e7ee → 0x35092/0x3519a`. Connect `0x42ce2–0x42d68`. Mask +0x890, requested state +0x892 and context +0x894 at `0x3fdc8–0x3ff1e`. AV client builds `updateAvResource` and `setAvMute` at `0x34a20` and `0x34ef2`. Video dimensions +0x88/+0x8a at `0x3ee6c → 0x4dba2–0x4dd1e`. Window flag +1 at `0x3ef42`, checked at `0x4d304` before `0x4d39a`. Blank provider call `0x6eaea`. |
+| `kernel.Image` (`10adace3603b`) | Window lookup `0x6667a4–0x6667d0`. Mute `0x666914 → 0x66aea0 → 0x63d99c → 0x6425e0`. Freeze `0x666a00 → 0x66afb8 → 0x641120 → 0x649448`. Adaptive `0x666974 → 0x66b2c8 → 0x641084 → 0x64979c`, then `0x6497b8 → 0x6828d8 → 0x681700`. Source dispatch as in the [selector check](#display-and-receiver-checks). |
+
+**Reproduction and limits.** In ignored `build/phase-2/c1-pip-visibility-20261217-001`
+run `python -B visibility.py`. Eight cases passed twice with matching
+receipts. SHA-256 prefixes for runner and JSON are `d945489747b5` and
+`5913d99596af`. Inputs include `service.py` (`2b3b0d042668`), `route.py`
+(`56887257c2c7`), `ordered.json` (`866b79cfbfd6`) and `loss.json`
+(`1e154efd6f67`). We modeled initialization, typed JSON fields and
+success replies, callback delivery, picture settings, ancillary scaler
+operations, mode/window acknowledgments and IPC. The AV traces record
+arguments at message construction. No external service received them.
+In particular, the guest did not translate an AV mute request into a
+kernel blank. The blank and freeze controls entered separately using
+simulated per-window descriptors. The receiver loop, policy queue and
+app were separate experiments. No TV access, firmware change, app build
+or package change. Host checks passed with `npm.cmd --offline run lint`,
+`npm.cmd --offline run test:controls`, `npm.cmd --offline test` (outside
+the sandbox for the synthetic shell tests) and `git diff --check`.
+
+**Next experiment, offline.** Drive the registered inset's own video
+data and window requests through `VideoService::doSetVideoData`
+(`0x6cce4`) and `doSetDisplayWindow` (`0x708e0`). Require the same
+client to populate both fields, reach a nonempty SUB0 rectangle and
+request unmute with MAIN unchanged. Withhold one update as a control.
+Stop at the first missing caller or rejected field. The independent
+inset still needs live frames, app access and safe cleanup before a trial.
 
 ### Where does the separate receiver get its index?
 

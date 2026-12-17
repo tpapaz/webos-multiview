@@ -40,9 +40,15 @@ check for policy unload and show continued receiver ownership and motion
 on SUB0 while HDMI 4 holds MAIN. The [receiver controls](../research/c1-hdmi-interface-map.md#does-hdmi-1-produce-fresh-timing-for-sub0)
 show that even a fresh format message can arrive during mute. A fixed
 format can also go unchanged while sampling continues. Require distinct
-visible motion on each input across takeover. First trace offline whether
-the HDMI 1 child's MAIN release blanks, mutes or freezes SUB0. No device
-trial is ready.
+visible motion on each input across takeover.
+
+The [Starfish display replay](../research/c1-hdmi-interface-map.md#does-releasing-main-suppress-sub0)
+preserved the inset's prior state, including existing suppression.
+First verify offline that the inset's own context supplies video dimensions
+and a nonempty SUB0 window through the service and requests unmute.
+Distinguish a request from applied mute state. A successful connect,
+cached flags or an unmute request alone cannot establish visibility.
+No device trial is ready.
 
 **Zoom In and AVF are parked.** The [Zoom In results](../research/c1-hdmi-interface-map.md#can-zoom-in-show-hdmi-1-while-hdmi-4-keeps-main)
 separate mirroring from independent PiP. The [AVF check](../research/c1-hdmi-interface-map.md#can-avf-select-hdmi-1-for-pip)

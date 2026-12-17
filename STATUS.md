@@ -38,16 +38,23 @@ HDMI 1 lock and clock stopped sampling and returned 0 × 0 for SUB0.
 Deliberately muting HDMI 1 still produced the same format commands.
 Physical lock, visible presentation and simultaneous motion remain unknown.
 
+**MAIN release left SUB0's mute, blank and freeze state unchanged offline.**
+The [Starfish display replay](docs/research/c1-hdmi-interface-map.md#does-releasing-main-suppress-sub0)
+requested mute for the old MAIN context alone. The separate inset started
+muted. Its scaler requested unmute only after we supplied both video
+dimensions and a display-window update. The AV mute manager and actual
+pixel output remain unverified.
+
 **Cleanup remains unsafe to test.** A [direct first disconnect](docs/research/c1-hdmi-interface-map.md#who-owns-the-first-inset-disconnect)
 returned the handler's result with SUB held offline. Wrapper shutdown
 sent its own disconnect and could remove a replacement using the same
 context. A persistent reset failure left the lower layer connected.
 Missing replies hid both success and failure. MAIN records stayed intact.
 
-**Next offline**, trace whether the HDMI 1 child's release of MAIN
-blanks, mutes or freezes the separate SUB0 inset. Follow the actual
-window target through the display stack. Park wrapper cleanup variations
-until a single owner can control teardown and recovery.
+**Next offline**, check whether the registered inset client can supply
+both updates through the saved service handlers, establish a nonempty
+SUB0 rectangle and request unmute while HDMI 4 keeps MAIN. Park wrapper
+cleanup variations until a single owner can control teardown and recovery.
 
 The [other C1 project](docs/research/prior-art.md#c1-hdmi-and-twitch-follow-up-2026-12-15)
 reports HDMI plus a Twitch stream and disallows two HDMI selections.
