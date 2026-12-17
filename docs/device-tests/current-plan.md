@@ -23,12 +23,13 @@ takeover. The [registration comparison](../research/c1-hdmi-interface-map.md#can
 also granted three units after MAIN takeover. The missing-parent control
 received the same grant. Require a matched, successful owner reply for
 the new child, even if initialization succeeds and the grant is complete.
-The [display replay](../research/c1-hdmi-interface-map.md#can-the-wrapper-add-and-remove-hdmi-1-while-hdmi-4-keeps-main)
-removed the inset cleanly when disconnect succeeded. Lost and rejected
-disconnects left the lower path connected despite successful unregister.
-Before proposing a trial, establish app access, source continuity and a
-way to confirm a fresh disconnect for the inset and verify lower-layer
-cleanup before unregister. Treat missing or rejected replies as unresolved.
+The [disconnect checks](../research/c1-hdmi-interface-map.md#can-the-app-confirm-sub0-disconnected-before-removing-the-client)
+rule out using the wrapper callback, SUB release, an inactive status or
+“Video not connected” to authorize unregister. Before a trial, establish
+app access, source continuity, a fresh reply to the inset's own request
+and independent evidence of teardown before releasing SUB and removing
+the client. Missing or rejected replies require a bounded recovery path
+that preserves MAIN. Do not infer success from finalize.
 Keep the parent alive through child cleanup. Skip blind retries, Starfish
 sink variations, isolated reservations and single-unit helper calls.
 A future trial must distinguish a child update from an app-wide one,

@@ -30,9 +30,17 @@ MAIN records. When disconnect was lost or the driver rejected it, the
 lower video layer stayed connected even though unregister and finalize
 reported success. The replay supplied the source and modeled hardware.
 
-**Next offline**, check whether the app can confirm a fresh disconnect
-reply for its own pane and verify that the lower video path cleared
-before unregistering. Keep physical playback trials paused.
+**The wrapper cannot reliably confirm that SUB0 disconnected.** In the
+[pre-removal checks](docs/research/c1-hdmi-interface-map.md#can-the-app-confirm-sub0-disconnected-before-removing-the-client)
+all seven cases released SUB and gave the same callback. A rejected
+reset left the pane name in place and the lower layer connected. A
+second disconnect then reported “Video not connected”. HDMI 4 kept MAIN
+in the replay. Keep the inset trial paused.
+
+**Next offline**, check whether the app can own the first display
+disconnect and receive its reply while holding the grant. Establish how
+to handle a failed reset without touching MAIN or losing the client.
+Skip wrapper retries and status-only checks.
 
 The [other C1 project](docs/research/prior-art.md#c1-hdmi-and-twitch-follow-up-2026-12-15)
 reports HDMI plus a Twitch stream and disallows two HDMI selections.

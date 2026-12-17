@@ -1294,11 +1294,96 @@ package changes or hardware tests.
 Host checks passed with `npm.cmd run lint`, `npm.cmd run test:controls`,
 `npm.cmd test` and `git diff --check`.
 
-**Decision.** Park repeated happy-path replays. Next check offline
-whether the native caller can observe a fresh, context-matched disconnect
-result and confirm the lower path is clear before unregistering. Check
-the wrapper's callback and failure handling, including the case where
-no reply arrives. Avoid relying on a global status poll or a blind retry.
+The [pre-removal check](#can-the-app-confirm-sub0-disconnected-before-removing-the-client)
+below follows the callback and the display state before unregister.
+
+### Can the app confirm SUB0 disconnected before removing the client?
+
+**No reliable confirmation through this wrapper.** Verified offline on
+saved C1 OLED55C14LB firmware 03.53.45, 2026-12-17. The wrapper released
+the inset's SUB grant before reporting the same disconnect callback on
+success, rejection and missing delivery. Waiting to remove the client
+still leaves a period when SUB is free and the lower layer can be connected.
+
+#### What the app could observe
+
+We reused the [linked display setup](#can-the-wrapper-add-and-remove-hdmi-1-while-hdmi-4-keeps-main)
+with the supplied HDMI 1 source on SUB0. We attached all four wrapper
+callbacks before selecting the sink and confirmed a connect callback
+on the right handle. We then set render-ready false, drained the queued
+disconnect and stopped **before finalize or unregister**. In every case
+the same handle received disconnect code 8 and sink value 4. No error
+or info callback distinguished the outcomes. The internal result in the
+table was visible to the replay, absent from that callback.
+
+| Case and simulated condition | Internal result | Disconnect update reached | SUB0 after handler or wait (connected, context) | VAL connected | JSON SHA-256 prefix |
+|---|---|---|---|---|---|
+| `ordered` normal reply | 1 | Yes | false, unknown | No | `476edc2d817b` |
+| `rejected` source reset failed | 20 | No | false, pane1 | Yes | `2b8cb23e57ae` |
+| `lost` send failed | 1 cached | No | true, pane1 | Yes | `916a766ebe23` |
+| `noReply` service completed, reply missing | −1 | Yes | false, unknown | No | `416d43f3022d` |
+| `timeout` send accepted, no delivery by timeout | −1 | No | true, pane1 | Yes | `866dfb7f248d` |
+| `mode` mode reset returned −1 | 1 | Yes | false, unknown | No | `77858e841d6a` |
+| `window` window reset returned −1 | 1 | Yes | false, unknown | No | `0551c7bda69f` |
+
+Both receivers and HDMI 4's `MAIN_SCALER[0]` remained allocated. MAIN
+kept its connected flag, owner and port with zero writes to the monitored
+sink and client records. The `pane1` client row remained registered in
+every case. Only the sink's context changed to the literal `unknown`.
+
+#### Why a status update or retry can mislead
+
+- On success the service calls its subscriber update with SUB0 **false,
+  pane1**. Only afterwards does it clear the name. A rejected reset skips
+  that update but leaves **false, pane1** in the status formatter while
+  VAL remains connected. Other actions such as blanking or moving a window
+  can publish the same status fields. A fresh read showing **false,
+  unknown** after a known **true, pane1** distinguished VAL flag clearance
+  in this fixture. It loses the owner identity and carries no request ID.
+  The mode and window cases also show why it cannot certify every reset.
+- As a negative control, after error 20 we removed the simulated fault
+  and passed the identical request once more to the saved handler.
+  It returned error 68, “Video not connected”, without another provider
+  call. VAL's own `isSinkConnected(SUB0)` still returned 1. Treat this
+  result as unresolved. A second request cannot repair this state.
+
+#### Evidence and limits
+
+- Same images and hashes as [above](#firmware-references-and-limits).
+  Wrapper callback setters at `0x3ee4/0x3fe4/0x40e4/0x41e4`, disconnect
+  binding at `0x4058`. The connector's wait at `0x2056e` returns −1 via
+  `0x20590` on timeout. After release it calls `getUnmarkedStatus` at
+  `0x1c880`, invokes the callback at `0x1c8a2` and sets status at `0x1c85a`.
+- `videooutput.elf` checks the active bit at `0x6eeb8–0x6eebe` and builds
+  error 68 at `0x6f14e–0x6f158`. It clears the bit at `0x65330` before
+  the provider call. The update at `0x6f008` precedes context reset at
+  `0x6f026`. Status reads and notifications share the builder via
+  `0x6c25a/0x6c484`. Blank and window updates call it through `0x6c454`
+  at `0x6e8b2/0x7167a`. We replayed the first three sink fields
+  (`0x6b74c–0x6b7d6`) from snapshots at update entry and after the wait.
+  This tests field construction only. Subscriber delivery, app permission,
+  competing owners and late messages remain unknown.
+- `val-starfish.elf` reads its cached sink flag at `0x1e5ac–0x1e5c6`.
+  The SUB reset calls window property and source disconnect at
+  `0x1eac4/0x1ead4`. Simulated processor returns at `kernel.Image`
+  (`10adace3603b`) `0x66a6dc/0x66a6f0/0x66a0c0` cover mode, window and
+  source respectively. No hardware readback or physical playback test.
+
+**Reproduce offline.** In ignored `build/phase-2/c1-pip-confirm-20261217-001/`
+run `python -B confirm.py CASE` for each table key, then
+`python -B duplicate.py`. Scripts `66f489f5c8a6` and `1202983f2a11` reuse
+the pinned display guest and its transport, window and worker assumptions.
+Two passes matched all eight receipts, including `duplicate.json`
+(`bab7cd567744`). Host checks passed with `npm.cmd run lint`,
+`npm.cmd run test:controls`, `npm.cmd test` and `git diff --check`.
+No TV connection, app build or package change.
+
+**Decision.** Park wrapper-led teardown. Next investigate whether an
+app-owned display client can retain SUB and receive the **first** disconnect
+reply directly, with a way to resolve rejection or timeout before removal.
+Check for an automatic second disconnect on wrapper shutdown. The earlier
+[native group coverage](../device-tests/c1-journal.md#live-tuner-and-secondary-output-read-only-checks)
+does not establish runtime access for this client. Keep TV trials paused.
 
 ### Where does the separate receiver get its index?
 
