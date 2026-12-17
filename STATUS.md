@@ -9,16 +9,16 @@ closed. The only pair verified moving together in our app is two local clips.
 [HDMI pair](docs/device-tests/c1-journal.md#browser-hdmi-pair--40-second-retry) · [Local control](docs/device-tests/c1-journal.md#phase-1)
 
 **A separate HDMI 1 inset remains a candidate. Keep TV trials paused.**
-In the [same-app startup replay](docs/research/c1-hdmi-interface-map.md#does-hdmi-4-startup-restart-or-unload-hdmi-1),
-HDMI 4 took MAIN without sending HDMI 1 a foreground update. A separate
-app-wide foreground event reached both children and could restart HDMI 1's
-MAIN request. Local TVRM kept both receivers with the saved counts.
-Only the artificial shortage targeted HDMI 1 for release. The central
-request never ran in that guest. **Next, follow the second receiver
-request through central arbitration offline.**
+In the [linked C1 replay](docs/research/c1-hdmi-interface-map.md#can-hdmi-4-get-a-central-receiver-while-hdmi-1-keeps-its-own),
+the central manager granted HDMI 4 VHDMIRX[1] while HDMI 1 held
+VHDMIRX[0] and MAIN. Both receiver grants survived the MAIN handoff.
+Only HDMI 1's video child had to release its scaler. A separate
+[app-wide foreground event](docs/research/c1-hdmi-interface-map.md#does-hdmi-4-startup-restart-or-unload-hdmi-1)
+could still make that child retry MAIN.
 The [separate display replay](docs/research/c1-hdmi-interface-map.md#can-hdmi-1-keep-feeding-sub0-when-hdmi-4-takes-main)
-kept SUB0 pointed at HDMI 1. Live HDMI 1 frames at SUB0 and app
-ownership of a secondary scaler remain unverified.
+kept SUB0 pointed at HDMI 1. Live frames remain unverified.
+**Next offline**, check whether MultiView can hold a secondary scaler
+for its own HDMI 1 inset through the handoff and remove it cleanly.
 The [other C1 project](docs/research/prior-art.md#c1-hdmi-and-twitch-follow-up-2026-12-15)
 reports HDMI plus a Twitch stream and disallows two HDMI selections.
 
@@ -40,7 +40,7 @@ to replay. No new playback trial is ready.
 
 | Question | Strongest evidence on this C1 |
 |---|---|
-| Can the TV receive both? | **Unknown in hardware.** The [provider reported](docs/device-tests/c1-journal.md#hdmi-receiver-capacity) four ports and two shared video receivers. The [offline allocator](docs/research/c1-hdmi-interface-map.md#two-hdmi-receivers-in-the-c1-allocator) kept both assignments. Simultaneous live grants and motion remain unverified. |
+| Can the TV receive both? | **Unknown in hardware.** The [provider reported](docs/device-tests/c1-journal.md#hdmi-receiver-capacity) four ports and two shared video receivers. [TVRM and the central queue](docs/research/c1-hdmi-interface-map.md#can-hdmi-4-get-a-central-receiver-while-hdmi-1-keeps-its-own) kept both assignments offline. Simultaneous live signals and motion remain unverified. |
 | Can an HDMI child request SUB first? | **Verified offline.** The [initialized video child](docs/research/c1-hdmi-interface-map.md#hdmi-4-startup-replay) requested `SUB_SCALER` × 3 with an early secondary command. Physical port 4 was resolved separately. |
 | Can our app deliver that command? | **No working route found.** [Managed preload](docs/research/c1-hdmi-interface-map.md#does-the-managed-pipeline-forward-setsink-to-the-hdmi-video-child), [child ID, window options and metadata](docs/research/c1-hdmi-interface-map.md#can-the-app-select-sub0-directly-on-the-video-child) failed. The [display services](docs/research/c1-hdmi-interface-map.md#can-the-registered-display-services-select-sub0-before-acquisition) supplied no early selector. |
 | Would changing the source format solve it? | **Insufficient.** [4K120 and VRR](docs/research/c1-hdmi-interface-map.md#when-does-hdmi-signal-mode-block-video-notifications) can need the secondary scaler. Fixed 4K60 with VRR and FreeSync off passed that check without selecting a role. |

@@ -775,11 +775,98 @@ Host checks passed with `npm.cmd run lint`, `npm.cmd run test:controls`,
 rerun outside the sandbox after exit 3221225794. No build, packaging
 or TV access was involved.
 
-**Decision.** Skip further isolated foreground injections, receiver-count
-checks and default switches. The missing link is the central request
-for the second pipeline. Establish its actual resource list and whether
-the central decision targets HDMI 1 before treating both rows as held.
-App-owned SUB0 motion and cleanup remain separate requirements.
+**Follow-up.** The [linked central replay](#can-hdmi-4-get-a-central-receiver-while-hdmi-1-keeps-its-own)
+below checks the missing receiver request and policy target.
+
+### Can HDMI 4 get a central receiver while HDMI 1 keeps its own?
+
+**Verified offline for the modeled sequence, OLED55C14LB, 03.53.45,
+2026-12-17.** Yes. The saved central manager granted HDMI 4 a different
+receiver while HDMI 1 still held its receiver and MAIN. Both receiver
+records remained after the HDMI 4 video child took MAIN. The only release
+request in this sequence targeted HDMI 1's video child for MAIN_SCALER.
+Simultaneous physical reception and motion on SUB0 remain **unknown**.
+
+| Point in one continuous replay | HDMI 1 TV pipeline | HDMI 4 TV pipeline | MAIN_SCALER[0] |
+|---|---|---|---|
+| Before HDMI 4 | HDMI_INPUT[0], VHDMIRX[0] | Absent | HDMI 1 video child |
+| After HDMI 4 receiver completion | Unchanged | HDMI_INPUT[3], VHDMIRX[1] | HDMI 1 video child |
+| After HDMI 1's video release and HDMI 4's scaler completion | Unchanged | Unchanged | HDMI 4 video child |
+
+**What changed.** The previous TVRM guest had no central manager ready.
+The [queue fixture](#does-the-queue-close-hdmi-1-or-give-it-main-back)
+started with preallocated, receiver-only `media` rows. Here we started
+with empty pools, ran the saved TVRM ready callback, and passed the
+resource JSON from each TVRM client call to the corresponding saved
+media server command. The adapter returned each server completion to
+TVRM for parsing. The receiver clients registered as `tv`. Both window
+and pipeline names were distinct under one synthetic foreground app.
+Requests used video purpose 32, HDMI 1 then 4.
+
+1. **Request generation.** In `tvrm.elf` (`82b6ef471b79`), the callback
+   registered at `0x458a6–0x458b0` enters `0x46770 → 0x464d8`.
+   Readiness at `0x4584c` returned true with simulation off. For each
+   pipeline, `0x467fc–0x46814` selected a slot. The precondition at
+   `0x459f0` now reached connect at `0x449ea`. We observed two different
+   client handles and two registrations with the same app at `0x39914`.
+   Resource formatting at `0x45a38` and condition selection at
+   `0x45fb6` led to `0x45ab8 → 0x39f28`.
+2. **Central decision.** TVRM used `Acquire` at `0x3a06a` for HDMI 1.
+   The second request passed the existing normal-watch check
+   (`0x45f84`, `0x4606a–0x46078`) and used **`TryAcquire`** at
+   `0x3a1ea`. It asked for one HDMI_INPUT at index 3 and one VHDMIRX at
+   index 1. In `media-server.elf` (`1f3a45553139`), we used `0x562b8`
+   and `0x576c0` respectively. The queue in `libresource_mgr.so.1.0.0`
+   (`241500b9b1ad`, `0x2ac20 → 0x28590`) sent successful
+   `acquireComplete` results for both IDs with the requested indices.
+   TVRM parsed both at `0x45ae6` and returned status and conflict zero
+   twice. Its first table row was unchanged. No receiver release ran.
+3. **Separate scaler conflict.** In that same manager, the second
+   `avconnector` request for MAIN entered policy selection at `0x28a6a`.
+   We routed the resulting release list through the
+   [displaced child's policy handler](#displaced-child-and-resource-manager).
+   It requested MAIN disconnect and released just MAIN_SCALER[0].
+   The client release at `resource-client.elf` (`5f731199a4af`, `0xa764`)
+   reached server `0x584a8`. We checked the successful HDMI 4 completion,
+   empty queue and all four connection lists again after release.
+
+**Occupied-index control.** With both local receiver slots configured
+as before, an extra central client held VHDMIRX[1] before HDMI 4 arrived.
+Index 2 was still free. HDMI 4's indexed try failed and left it with no
+partial grant. TVRM then used ordinary `Acquire` for the same pair.
+The queue asked the extra holder to release VHDMIRX[1]. HDMI 1 kept
+both its receiver and MAIN. We stopped at that policy request. The
+control demonstrates why a spare unit count alone cannot predict a grant.
+
+**Bounds and cross-checks.** The two ARM guests used a synchronous host
+adapter in place of client transport and IPC. Client handles, connection
+IDs, registration plumbing, clock, provider responses, policy name lookup
+and display replies were modeled. The manager used the fixture's policy
+metadata defaults and distinct activity times. The three relevant pool
+sizes came from the C1 `umediaserver_resource_config.txt` (`50609323ba9e`,
+lines 92–94, 248–250, 278–280, types at 402–404 and 437–440).
+Its three central receiver units are distinct from the
+[two external-input receivers](../device-tests/c1-journal.md#hdmi-receiver-capacity).
+The [visible PS5 receipt](../device-tests/c1-journal.md#current-scaler-holder-status)
+had HDMI_INPUT[3] and VHDMIRX[0] when HDMI 4 was playing alone. Index 1
+here reflects this allocation order. No TV, audio, driver, physical
+signal, SUB grant or pixel output was tested.
+
+**Reproduction.** In ignored `build/phase-2/c1-pip-central-20261217-001/`,
+`bridge.py` (`8877908d2e62`) calls `central.py` (`d1f7ed56529d`).
+They reuse the pinned pair, queue and child fixtures. Two runs of
+`python -B bridge.py` produced `pair.json` (`f0d13075a048`).
+Two runs of `python -B bridge.py busy` produced `busy.json`
+(`b356e342b3d8`). Hashes are SHA-256 prefixes.
+Host checks passed with `npm.cmd run lint`, `npm.cmd run test:controls`,
+`npm.cmd test` and `git diff --check`. The app and IPK were unchanged.
+
+**Decision.** Close the receiver arbitration question for this offline
+case. Next check whether the [separate display client](#can-a-second-display-connection-keep-hdmi-1-on-sub0)
+can hold its own SUB_SCALER for HDMI 1 through the handoff, then release
+and unregister without disturbing HDMI 4. A display ID alone cannot
+establish that ownership or prove motion. Skip another holder watch,
+count check or default pair trial.
 
 ### Where does the separate receiver get its index?
 

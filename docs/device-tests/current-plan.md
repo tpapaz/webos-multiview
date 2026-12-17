@@ -17,10 +17,10 @@ evidence needed to reopen each parked trial.
 **Separate display client, offline only.** The [MAIN loss replay](../research/c1-hdmi-interface-map.md#can-hdmi-1-keep-feeding-sub0-when-hdmi-4-takes-main)
 kept the HDMI 1 receiver record and SUB0 selector. A failed processor
 message left the same selector values. Skip another status watch,
-same-ID reconnect or default pair trace. The [startup review](../research/c1-hdmi-interface-map.md#does-hdmi-4-startup-restart-or-unload-hdmi-1)
-found no automatic foreground retry or local TVRM eviction with two slots.
-Before proposing a trial, trace the second central receiver request
-offline and establish how MultiView can own and remove the inset.
+same-ID reconnect or default pair trace. The [linked central replay](../research/c1-hdmi-interface-map.md#can-hdmi-4-get-a-central-receiver-while-hdmi-1-keeps-its-own)
+kept both receiver grants through the MAIN handoff. Before proposing a
+trial, establish how MultiView can hold SUB_SCALER for a distinct HDMI 1
+display client, release it and unregister without disturbing HDMI 4.
 A future trial must distinguish a child update from an app-wide one,
 check for policy unload and show continued receiver ownership and motion
 on SUB0 while HDMI 4 holds MAIN.
