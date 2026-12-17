@@ -9,6 +9,7 @@ LG OLED C1, firmware 03.53.45. [Current status](../../STATUS.md) · [Device jour
 - [Queue arbitration and HDMI 1 retry](#does-the-queue-close-hdmi-1-or-give-it-main-back)
 - [Backend close and early reconnect](#does-main-disconnect-stop-the-hdmi-1-feed-or-reconnect-early)
 - [First disconnect and wrapper shutdown](#who-owns-the-first-inset-disconnect) · [HDMI timing through MAIN takeover](#does-sub0-still-query-hdmi-1-after-main-takeover)
+- [Fresh receiver samples and video mute](#does-hdmi-1-produce-fresh-timing-for-sub0)
 - [HDMI 2 first-scaler assignment](#can-hdmi-2-select-sub0-during-setup)
 - [HDMI 1 ownership and placement](#hdmi-1-ownership-and-secondary-placement)
 - [Moving a running HDMI 1 session](#move-hdmi-1-to-sub0-before-opening-hdmi-4)
@@ -1519,15 +1520,95 @@ Host checks passed with `npm.cmd run lint`, `npm.cmd run test:controls`,
 outside the sandbox after the sandboxed `npm.cmd test` failed in the
 synthetic Git for Windows pipeline checks.
 
-**Next experiment.** Test the producer of the timing records. Follow
-the HDMI 1 receiver thread through HDMI 4 startup with fresh changing
-input samples, then suppress only HDMI 1 updates as a control. Trace the
-stable timing writer (`0x73e980`, calls including `0x750dec/0x7518dc`),
-local video mute (`0x73a690 → 0x762790`) and the resulting SUB0 format
-command in one run. Require a fresh port 3 update after takeover and
-unchanged port 0 output. Stop if the producer stalls, mutes or redirects
-the source. Even a pass leaves physical motion for a later authorized
-trial after app access and safe teardown are established.
+### Does HDMI 1 produce fresh timing for SUB0?
+
+**Verified offline, OLED55C14LB 03.53.45, 2026-12-17.** With both
+simulated links powered and locked, the saved receiver loop kept sampling
+HDMI 1 while HDMI 4 took MAIN. It published a changed HDMI 1 size during
+the handoff sequence and a second one after MAIN settled. Both reached
+SUB0 alone. Neither receiver asserted local video mute in the ordinary
+run. **Unknown on hardware.** The experiment supplies the signal and
+lock. It cannot establish that the C1 sustains both, or that either
+pane shows advancing frames.
+
+We replaced the [seeded receiver records](#does-sub0-still-query-hdmi-1-after-main-takeover)
+with per-port simulated video monitor (VMON) registers. Pending and
+stable sizes started at zero. One ARM64 guest ran all four receiver rows
+per scan and the periodic display task at the checkpoints below. The
+trace records register reads, comparisons, writes to the stable width,
+mute requests and bit values, window queries and format messages.
+Scan numbers refer to the replay schedule. Actual C1 timing is unknown.
+
+| Scan in `normal` | Receiver observation | Returned MAIN / SUB0 dimensions |
+|---|---|---|
+| 24–29 | Port 3 published 1920 × 1080 at 24. Added the inset, then released MAIN. | At 29 only SUB0 queried HDMI 1 and got 1920 × 1080. |
+| 30–32 | Selected port 0 on MAIN. Both read their own monitors on every scan. | 0 × 0 / 1920 × 1080 |
+| 33 | Changed only the HDMI 1 signal to 1600 × 900. Its stability counter reset while the old size remained in memory. | 0 × 0 / 0 × 0 |
+| 53, 57 | HDMI 4 published 1280 × 720 at 53. HDMI 1 published 1600 × 900 at 57. | 1280 × 720 / 0 × 0, then 1280 × 720 / 1600 × 900 |
+| 58, 82 | Changed only HDMI 1 back to 1920 × 1080. The loop detected it at 58 and published at 82. | 1280 × 720 / 0 × 0, then 1280 × 720 / 1920 × 1080 |
+| 103–128 | Removed only port 3 lock and clock, keeping 5 V present. Offered 1600 × 900. No port 3 VMON size reads or stable writes in 26 scans. Stored size stayed 1920 × 1080. | 1280 × 720 / 0 × 0 at both polls |
+| 129–153 | Restored lock and clock. The loop detected the pending change and published it at 153. | 1280 × 720 / 1600 × 900 |
+| 154–178 | Cleared port 3 activation with the input disconnect while continuing to supply a powered, locked signal. The loop read the cleared flag and still published a new size. | 1280 × 720 / 1920 × 1080 |
+
+After scan 53, every format change sent the pair `0x35`, `0x0d` for
+window 1 only, including the temporary zero sizes. Port 0 kept its
+1280 × 720 record. The final control isolates the activation flag.
+It does not simulate closing the whole input pipeline or losing power.
+
+**Controls**
+
+- In `warm`, both simulated signals were present from scan 1. Both
+  receivers published at scan 24, before selecting HDMI 4. MAIN returned
+  1280 × 720 on the first poll after takeover. HDMI 1's recorded state
+  matched `normal` on all 178 scans. The initial zero on MAIN in
+  `normal` depended on when we supplied HDMI 4.
+- In `steady`, HDMI 1 kept the same signal through scan 57. All 57
+  scans read its dimensions. Only scan 24 published them. An unchanged
+  record alone cannot distinguish continued sampling from a stale row.
+- In `muted`, we explicitly called the saved timed local mute setter
+  for port 3 after scan 57. Its mute bit stayed set through scan 101.
+  At 82 the receiver still published 1920 × 1080 and SUB0 sent that
+  format. The loop requested unmute on scans 58–102. The bit cleared at
+  102 after 900 simulated ms, with no new format message. All 14 display
+  checkpoints matched `normal` apart from the recorded mute bit. Even
+  fresh timing and a format command can coexist with receiver mute.
+
+**Saved `kernel.Image` (`10adace3603b`) offsets**
+
+| Path | Evidence |
+|---|---|
+| Scan | `__HDMI21_HAL_Rx_MainThread` from `0x74e3c0` to the sleep boundary `0x74ed70`. Port rows start at `0x2306938`, stride `0x1060`. Supply 5 V at `0x74e4d4` and PHY lock and clock at `0x74e6ac/0x74e6b4`. The activation check `0x74e538 → 0x73a38c` read +0xea9 after sampling on the locked path. |
+| Sample | `0x74ffd4–0x74ffe0` compares +0x738 with threshold 23. `0x7500a4–0x7500c4` increments and fills +0x6e4 through `0x739c58/0x739c64`. VMON reads packed widths and heights at register offsets 0x1588 and 0x1594 (`0x761e9c/0x761ee4`). |
+| Publish | `0x750ca8` checks sync again at the threshold. On a match, `0x7518c4–0x7518dc` advances the counter to 24 and passes zero to `0x73e980`. The 60-byte copy into +0x6a8 at `0x73eb44–0x73eb70` wrote the width at `0x73eb68`. The other caller `0x750de0–0x750dec` passes one to **clear** the record (`0x73eca4–0x73ecb8`). No clear calls occurred here. |
+| Recheck | With configuration +0x29ec set to 1, `0x7515a8 → 0x751ce8` compares another reading (`0x73f7b0`). A change resets +0x738 at `0x751d2c`. The getter at `0x741780–0x74178c` withholds dimensions through count 23. |
+| Local mute | `0x74e744–0x74e758` checks local mute and +0x1048. `0x750194 → 0x73a690` requests release. `0x73a794–0x73a7a4` checks elapsed time against configuration +0x31c. `0x762790–0x7627d4` changes bit 16 of register 0x428. Other writes to that register preserved the bit. |
+
+**Reproduction and limits.** In ignored `build/phase-2/c1-pip-producer-20261217-001`,
+run `python -B rx.py steady`, `python -B rx.py normal`,
+`python -B rx.py muted` and `python -B rx.py warm`. Runner SHA-256 prefix
+`1d00c74ab1e4`, JSON prefixes in order `650ce64496ff`, `7cffb6402715`,
+`d3416177cd72`, `c0fdf770facf`. Each produced an identical receipt on
+repeat. The runner reuses
+`stable.py` and `route.py` above. It models initialized ports, hot plug,
+power, PHY responses, independent register banks, ordinary 60 Hz
+timings, 20 ms clock steps, some ancillary packet, bridge, color and
+audio operations, display acknowledgments and processor replies. It
+starts with ready flags set for each selected port. It does not replay
+link training, actual arbitration, concurrent workers, active-window
+checks or pixels. No TV access, app build or package change. Host checks
+passed with `npm.cmd --offline run lint`, `npm.cmd --offline run test:controls`,
+`npm.cmd --offline test` (outside the sandbox for the synthetic shell
+tests) and `git diff --check`.
+
+**Next experiment, offline.** Trace the HDMI 1 child's MAIN release
+through display blanking, mute and freeze while the separate SUB0
+client remains attached. Determine whether the request targets the
+old window, the shared source or the inset. Follow the actual caller
+to the window and processor command, using an explicit SUB0 freeze
+as a detection control. Candidate kernel sites are `vsc_set_mute`
+(`0x66add8 → 0x66aea0`) and `vsc_set_freeze` (`0x66af40 → 0x66afb8`).
+Neither was established as a release target by this timing replay.
+An unresolved target or a stuck inset blocks a trial.
 
 ### Where does the separate receiver get its index?
 

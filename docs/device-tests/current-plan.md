@@ -37,10 +37,12 @@ Keep the parent alive through child cleanup. Skip blind retries, Starfish
 sink variations, isolated reservations and single-unit helper calls.
 A future trial must distinguish a child update from an app-wide one,
 check for policy unload and show continued receiver ownership and motion
-on SUB0 while HDMI 4 holds MAIN. The [timing controls](../research/c1-hdmi-interface-map.md#does-sub0-still-query-hdmi-1-after-main-takeover)
-show why cached dimensions cannot establish either. First check offline
-that HDMI 1 continues to produce fresh updates without a mute or a
-return to MAIN. No device trial is ready.
+on SUB0 while HDMI 4 holds MAIN. The [receiver controls](../research/c1-hdmi-interface-map.md#does-hdmi-1-produce-fresh-timing-for-sub0)
+show that even a fresh format message can arrive during mute. A fixed
+format can also go unchanged while sampling continues. Require distinct
+visible motion on each input across takeover. First trace offline whether
+the HDMI 1 child's MAIN release blanks, mutes or freezes SUB0. No device
+trial is ready.
 
 **Zoom In and AVF are parked.** The [Zoom In results](../research/c1-hdmi-interface-map.md#can-zoom-in-show-hdmi-1-while-hdmi-4-keeps-main)
 separate mirroring from independent PiP. The [AVF check](../research/c1-hdmi-interface-map.md#can-avf-select-hdmi-1-for-pip)

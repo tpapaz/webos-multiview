@@ -30,12 +30,13 @@ MAIN records. When disconnect was lost or the driver rejected it, the
 lower video layer stayed connected even though unregister and finalize
 reported success. The replay supplied the source and modeled hardware.
 
-**The kernel kept querying HDMI 1 for SUB0 after HDMI 4 took MAIN.**
-In the [offline timing replay](docs/research/c1-hdmi-interface-map.md#does-sub0-still-query-hdmi-1-after-main-takeover),
-changing HDMI 1's synthetic receiver data sent a format change for SUB0
-alone. The getter still returned the old size immediately after receiver
-deactivation. A rejected format command also updated the cached size.
-Fresh receiver updates and two moving pictures remain unverified.
+**Fresh HDMI 1 timing reached SUB0 through HDMI 4 takeover offline.**
+With two simulated locked inputs, the [saved receiver loop](docs/research/c1-hdmi-interface-map.md#does-hdmi-1-produce-fresh-timing-for-sub0)
+published HDMI 1 format changes for SUB0 alone. HDMI 4 kept its MAIN
+size once stable. Neither receiver muted during the handoff. Removing
+HDMI 1 lock and clock stopped sampling and returned 0 × 0 for SUB0.
+Deliberately muting HDMI 1 still produced the same format commands.
+Physical lock, visible presentation and simultaneous motion remain unknown.
 
 **Cleanup remains unsafe to test.** A [direct first disconnect](docs/research/c1-hdmi-interface-map.md#who-owns-the-first-inset-disconnect)
 returned the handler's result with SUB held offline. Wrapper shutdown
@@ -43,10 +44,10 @@ sent its own disconnect and could remove a replacement using the same
 context. A persistent reset failure left the lower layer connected.
 Missing replies hid both success and failure. MAIN records stayed intact.
 
-**Next offline**, follow the HDMI 1 receiver thread through MAIN takeover.
-Determine whether fresh HDMI 1 samples still update SUB0 without muting
-either source. Compare against stopped updates. Park wrapper cleanup
-variations until a single owner can control teardown and recovery.
+**Next offline**, trace whether the HDMI 1 child's release of MAIN
+blanks, mutes or freezes the separate SUB0 inset. Follow the actual
+window target through the display stack. Park wrapper cleanup variations
+until a single owner can control teardown and recovery.
 
 The [other C1 project](docs/research/prior-art.md#c1-hdmi-and-twitch-follow-up-2026-12-15)
 reports HDMI plus a Twitch stream and disallows two HDMI selections.
