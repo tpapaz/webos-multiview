@@ -1079,12 +1079,125 @@ In ignored `build/phase-2/c1-pip-player-20261217-001/`, run
 Host checks passed with `npm.cmd run lint`, `npm.cmd run test:controls`,
 `npm.cmd test` and `git diff --check`.
 
-**Decision.** Park Starfish sink variations. Check offline whether an
-app-owned parent can legitimately host the wrapper's separate child.
-Trace the working local player's registration route against the wrapper's
-resource client and the [saved access check](../device-tests/c1-journal.md#hdmi-4-secondary-selector-read-only-check).
-Require a valid owner, distinct display context and cleanup before
-considering a physical feed test. Skip another pair trace.
+**Decision.** Park Starfish sink variations. The [registration comparison](#can-the-wrapper-register-like-the-working-secondary-player)
+replaces the simulated resource replies above with C1 server decisions.
+
+### Can the wrapper register like the working secondary player?
+
+**Verified offline on C1 OLED55C14LB firmware 03.53.45, 2026-12-17.**
+Once requests reached the saved media server, it accepted a separate
+wrapper child under a Starfish parent created before Load. The child
+received all three SUB_SCALER units while HDMI 4 held MAIN. The parent
+needed no decoder in this replay. **Candidate for MultiView.** Whether
+the installed app can use that route and show live HDMI 1 remains unknown.
+
+#### Compare with the moving local clips
+
+The [working B sequence](../../native/phase1-sinks/main.cpp#L44-L49)
+reserves a window, creates a player, announces foreground, loads
+`sub_video`, then feeds and plays. The [visible overlap run](../device-tests/archive/lg-c1-phase-1.md#mainsub-010-full-staged-feedplay--visible-overlap-verified)
+has a redacted projection in `build/reports/c1-phase1-sinks-stages-resource-0.1.0.json`
+(`8477cf597a04`). The source line numbers below belong to that run only.
+
+| Clip | Media to presentation link | Media grant | Presentation grant |
+|---|---|---|---|
+| A | 5197 | 5218, VDEC 3 | 5251, MAIN_SCALER 0 |
+| B | 6317 | 6332, VDEC 2 | 6356, SUB_SCALER 2, 1, 0 |
+
+The projector (`build/phase-1/correlate-sinks-full.cjs`, `3fd5fcb774dc`)
+matched the media UID in a registration log to a separate presentation
+ID in that message. It retained no server owner reply. These links and
+grants establish the local resource split. We cannot recover the
+ownership verdict from them.
+
+#### What the linked guest changed
+
+The [previous wrapper check](#a-separate-local-wrapper-handle) supplied
+registration and grant replies. Now the saved client builds the messages,
+the server registers both records and the resource manager decides the
+association and allocation. Each case starts from the [linked handoff](#can-hdmi-4-get-a-central-receiver-while-hdmi-1-keeps-its-own)
+with HDMI 1 on input 0 / receiver 0, its old video child empty, and
+HDMI 4 on input 3 / receiver 1 with MAIN[0]. All names below are synthetic.
+
+1. **Parent.** In `libplayerAPIs.so.1` (`0b0f665415e6`) the resource
+   manager constructor (`0x749cc–0x74ade`) requested `media` with an
+   empty app ID and reserved false. The saved client's response handler
+   populated the ID returned by `getMediaID` (`0x37244 → 0x744c4`).
+   We used this ID, `pane1`, for the wrapper's pipeline and display
+   context. We never passed it to an HDMI open.
+2. **Child.** The player (`0x3a7d2`, `0x3a856`) and saved wrapper
+   (`ff0f304e0a26`, `0x4a52`, `0x37a0`) reach the same
+   `libav-proxy.so.1` (`bcbd9740e258`) initializer at `0x6e78`.
+   Both builders produced the same app, window, pipeline, kind 200
+   and window type 400. Both requested `avconnector` with the foreground
+   app ID and reserved false (`0x7114`). The returned child `inset`
+   proposed `pane1` as owner (`0x7148`). The wrapper never registered
+   the parent itself.
+3. **Server.** `resource-client.elf` (`5f731199a4af`) serialized
+   registration at `0x8d1c–0x8fae`, parsed the reply at `0xf50c` and
+   built the owner request at `0xe568`. `media-server.elf` (`1f3a45553139`)
+   ran registration (`0x54f64`, manager call `0x5537c`, app association
+   `0x5570c`, ID reply `0x558c2`), owner selection (`0x4b564`) and status
+   (`0x5bce4`). We checked the reply against the child's stored owner
+   at record +332 in `libresource_mgr.so.1.0.0` (`241500b9b1ad`,
+   association `0x12064`).
+
+| Guest case | Owner reply and stored owner | Result | JSON SHA-256 prefix |
+|---|---|---|---|
+| `staged` — player proxy with foreground and Load-style app association | true, pane1 | Registration comparison only. Stopped before decoding. | `eaec8a7d9b70` |
+| `parent` — wrapper with idle pre-Load parent | true, pane1 | Child held SUB 2, 1, 0. Parent held nothing. | `2f99590abd38` |
+| `foreground` — same with parent foreground notification | true, pane1 | Same grant and output request. | `64579094fca5` |
+| `name` — same wrapper parameters, no parent record | false, empty | Child still registered, reported foreground and received all three units. | `92bb698b9871` |
+
+**Why the control matters.** The failed association returned
+`returnValue: false` alongside `errorCode: 0` and `errorText: "No Error"`.
+Initialization returned 1 in every case. To establish ownership, match
+the owner reply to the proposed parent and child and require a true
+return value. A scaler grant alone cannot distinguish these cases.
+
+For each wrapper case the acquiring client matched the registered child.
+The guest passed its quantity-three request at connector `0x1b644` to
+server `0x562b8` and returned the resulting grant. With a supplied HDMI
+description the outgoing request named HDMI sourcePort 3, SUB0 and
+`pane1`. We stopped at `0x13f58`. No UTP connector ran. The only MAIN
+policy action preceded the new registration. Explicit server release
+(`0x584a8`) and unregister (`0x55dfc`, child first) restored the initial
+rows, all SUB units free and an empty queue. Actual wrapper teardown,
+window removal and continuing frames were outside this test.
+
+#### App access and remaining work
+
+The [saved group comparison](../device-tests/c1-journal.md#hdmi-4-secondary-selector-read-only-check)
+covered direct calls from `hdmiwindow` and `hdmipair`. The working local
+app used `sinks` (see `read-hdmi-secondary-permissions.cjs` lines 51–68
+in `c1-tuner-placement-20261123-001`, [native ID](../../scripts/hdmi-window-report.cjs#L2)
+and the staged report). The native libraries also distinguish the
+parent's default resource client from the presentation client shared by
+both paths. The former passes bus value 0 and the latter 3
+(`resource-client.elf` `0x7f44–0x7f5a`, `0x85a4–0x85b8`, proxy
+`0x7188–0x718c`). The saved connector forwards that argument
+(`ums-connector.elf`, `1ca5aa376e8d`, `0x43be–0x43c4`).
+`ums-connector-impl.elf` (`ade285c32b1e`) selects LSRegisterPubPriv
+for 0 and LSRegister for 3 (`0xbb16–0xbb48`, `0xbf56`). These are
+library call paths. Neither the group comparison nor the guest determines
+the runtime access decision for this combination.
+
+**Reproduce offline.** In ignored `build/phase-2/c1-pip-registration-20261217-001/`
+run `python -B admit.py CASE` for the four case names above. Script
+`3acc5a2933c9` reuses the pinned player and inset fixtures. Two passes
+produced identical receipts. The guest modeled transport, connection ID
+generation, client state, worker timing, window registration and the
+foreground host. It executed selected constructor and callback paths,
+without running a full Load, bus admission or videooutput service.
+No TV contact, app build, package change or new live observation.
+Host checks passed with `npm.cmd run lint`, `npm.cmd run test:controls`,
+`npm.cmd test` and `git diff --check`.
+
+**Decision.** Close the offline registration comparison. Check whether
+the wrapper's actual display requests and teardown work with the saved
+display service under the new context while HDMI 4 already owns MAIN.
+Follow the reply and cleanup callbacks. Skip another synthetic grant,
+cached setter, generic pair trace or port reopen.
 
 ### Where does the separate receiver get its index?
 

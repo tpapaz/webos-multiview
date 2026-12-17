@@ -15,20 +15,18 @@ VHDMIRX[0] and MAIN. Both receiver grants survived the MAIN handoff.
 Only HDMI 1's video child had to release its scaler. A separate
 [app-wide foreground event](docs/research/c1-hdmi-interface-map.md#does-hdmi-4-startup-restart-or-unload-hdmi-1)
 could still make that child retry MAIN.
-In the [inset replay](docs/research/c1-hdmi-interface-map.md#can-multiview-hold-a-secondary-scaler-for-an-hdmi-1-inset),
-a separate presentation client held all three SUB_SCALER units through
-that handoff. Cleanup left HDMI 4 on MAIN. The replay assumed admission.
-Neither probe had direct media registration coverage in the saved check.
-The [native client replay](docs/research/c1-hdmi-interface-map.md#can-a-native-presentation-client-reuse-hdmi-1-on-sub0)
-showed that Starfish selects SUB0 for decoded video. With only HDMI
-resources it sent an empty request. A separate AV proxy wrapper built
-an HDMI 1 request for its own SUB0 context without opening the port.
-We supplied the source and simulated the grant. Initialization also
-reported success when registration failed.
 
-**Next offline**, compare the working local player's registration with
-the wrapper's. Can the app obtain an accepted parent and separate scaler
-client for that display context? Live HDMI 1 frames on SUB0 remain unverified.
+The [registration comparison](docs/research/c1-hdmi-interface-map.md#can-the-wrapper-register-like-the-working-secondary-player)
+found that the saved C1 server accepted a separate AV proxy child under
+a Starfish parent created before Load. With HDMI 4 already holding MAIN,
+the child obtained all three SUB units and formatted a supplied HDMI 1
+source for SUB0. Resource cleanup left both receivers and MAIN intact.
+An unregistered parent name also yielded a grant despite a rejected owner.
+The installed app's runtime access and live HDMI 1 frames remain unverified.
+
+**Next offline**, follow this client's actual register, connect and
+teardown requests through the saved display service. Check whether it
+accepts the new context and removes only that pane while HDMI 4 keeps MAIN.
 
 The [other C1 project](docs/research/prior-art.md#c1-hdmi-and-twitch-follow-up-2026-12-15)
 reports HDMI plus a Twitch stream and disallows two HDMI selections.
