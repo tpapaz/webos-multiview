@@ -8,6 +8,331 @@ preparation wording is not current authorization or a replay queue. Current
 permission/bounds live in the [current plan](current-plan.md); interpretation
 corrections and saved-input locations live in the [evidence ledger](../research/c1-hdmi-evidence-ledger.md).
 
+## SUB0 Registration 0.1.4 launch
+
+**2026-12-19, OLED55C14LB, 03.53.45 reference firmware. One launch,
+direct subscription and removal confirmed, normal exit.** The owner
+confirmed Glasshouse Home without preview and was ready for OK. One
+pinned session checked stopped 0.1.4, all three installed hashes, both
+unused trace paths and Home. SAM acknowledged one launch.
+
+| App elapsed time | Recorded result |
+|---|---|
+| 399 ms | Awaiting OK |
+| 1,365–1,370 ms | Opened the private resource client after opt-in |
+| 1,375 ms | Validated the registration ID and began subscription |
+| 1,377 ms | Received both validated replies and began unregister |
+| 1,380 ms | Matched removal reply, final subscription count 2, local cancellation and private close succeeded, result 0 |
+| 2,882–3,056 ms | Exit intent 0, SDL quit, worker join, public unregister and closed 0 |
+
+**Exit review.** SAM listed the app running at 700 and 1,993 ms from
+dispatch, absent at 4,092 and 6,312 ms. Home was foreground again. The
+runner returned 1 with `stagePass:true` and `cleanExit:false` because
+its combined log returned the two new rows in close-then-exec order.
+The original receipt is unchanged. Offline review found exactly one
+exec at 21:18:12.907959 and one close at 21:18:16.025627 on the TV clock,
+wait status 0. The 3,117.668 ms interval agrees with the trace and
+running samples. The two mode-0600 copies of the 448-byte trace matched.
+SSH closed. No relaunch, acquisition, playback, observer or policy change.
+
+**Owner observation.** Green outline, then Home. Home, remote and sound
+normal. The attempt is spent. The [scope of confirmation](../research/c1-hdmi-interface-map.md#direct-registration-package)
+is limited to this client and exchange.
+
+Private evidence under `$run = 'build/phase-2/c1-sub0-registration-014-20261219-001'`.
+The single-use command was `node "$run/once.cjs" --once`. The offline
+review `node "$run/verify-exit.cjs" --record` and read-only recheck
+`node "$run/verify-exit.cjs"` both returned 0.
+
+| Evidence | SHA-256 |
+|---|---|
+| `registration.json` | `f902135412c9c2ab6a952152d37ab2e7abf5ddf2717bf725d6653642a8bbd313` |
+| `stages.log` | `753566d83fcf22e8f4909dfa7934c8d9fd28c789eba24a461109873b93328638` |
+| `exit-review.json` | `ace48e11619d12c175cb588f20cc92b0da9f8cae6fc73daab1ff59a4b5800837` |
+
+## SUB0 Registration 0.1.4 installation
+
+**2026-12-19, OLED55C14LB, 03.53.45 reference firmware. Installed,
+verified while stopped, never launched during this check.** The owner
+reported Glasshouse Home with no preview. The pinned session verified
+Home, stopped 0.1.3, its three file hashes and unused 0.1.4 trace paths.
+The [staged 0.1.4 package](../build.md#sub0-registration-014) matched
+its SHA-256. Only `io.github.tpapaz.multiview.hdmisub` was upgraded.
+SAM listed 0.1.4. The installed executable, appinfo and icon matched
+`installed-bindings.json`.
+
+The generated manifest changed only in version from the [0.1.2
+baseline](#sub0-resource-client-permissions). The private role and app
+client file were byte-identical to that baseline. The regular role
+names this executable and allows the app name and `com.webos.rm.client.*`.
+The resource pattern has `com.webos.media` as its sole inbound and
+outbound peer. The app ID's client groups remained public only.
+No new bus permission queries or runtime client registration.
+
+The final checks found Home foreground, the app stopped and neither
+trace path occupied. Staging was removed and SSH closed. No launch,
+acquisition, playback, input switching or policy edits. The single-use
+command `node build/phase-2/c1-sub0-registration-014-20261219-001/install.cjs --install-once`
+returned 0. The receipt spans 4,490 ms. Retain the following private
+files beside the installer.
+
+| Evidence | SHA-256 |
+|---|---|
+| `install.json` | `a499778f01c1f4ae8edc8b7a39cdf7f81c1133972532d86e8692e8b97342ed90` |
+| `manifest.json` | `a916818832c3aea7c289c9083d2ed73217eebfa0fa23e97b2484d3d873aaeda5` |
+| `private-role.json` | `1c5ac43de5cb50355eac4823178b5ba1316c3d9c5c90e93f1eaf540eda5ad5d1` |
+| `app-client.json` | `eb5c2bd9fe8fcdc78b8ff8f9a7b338675c9d109c0ad2879d3b494c32889317b1` |
+
+## SUB0 Registration 0.1.3 launch
+
+**2026-12-19, OLED55C14LB, 03.53.45 reference firmware. Installed,
+launched once, exited 77 before resource client creation.** The owner
+confirmed Glasshouse Home with no preview. The installer checked Home,
+the stopped 0.1.2 files and unused registration trace paths, verified the
+staged [IPK](../build.md#sub0-registration-013), upgraded only
+`io.github.tpapaz.multiview.hdmisub` and removed staging. A second pinned
+connection verified the stopped 0.1.3 executable, manifest and icon,
+unused trace paths and Home before SAM acknowledged one launch.
+
+| App elapsed time | Observed stage |
+|---|---|
+| 0–141 ms | App LS2 registration, dispatch, SDL startup, drawing and focus check |
+| 389 ms | Awaiting OK |
+| 1,256 ms | OK accepted, observer stage entered |
+| 1,360 ms | Subscription, local unregister, removal and destroy flags all 0. Result 77. No `rm-create`, `rm-register` or `rm-unregister` stage. |
+| 2,862–3,014 ms | Exit intent 77, graphics cleanup, SDL quit, dispatcher join, app LS2 unregister and `closed` |
+
+The [early return](../research/c1-hdmi-interface-map.md#registration-only-client)
+left subscription confirmation and server removal **untested**. No
+resource client existed to clean up. SAM logged one exec and one close
+with wait status 19712 (exit 77). The app appeared at 690 and 1,996 ms
+after dispatch and was absent at 4,095 and 6,291 ms. Home was foreground
+again. Both connections closed. No external monitor, second launch,
+scaler request, HDMI acquisition, playback or policy change.
+
+**Owner observation.** Amber, red, then Home. The owner confirmed normal
+Home, remote and sound. The attempt is spent.
+
+Private evidence in `build/phase-2/c1-sub0-registration-20261219-001/`.
+From the repository root with `$run = 'build/phase-2/c1-sub0-registration-20261219-001'`,
+the single-use commands were `node "$run/install.cjs" --install-once` and
+`node "$run/once.cjs" --once`.
+The installer passed. The observer runner returned 1 for the failed trial.
+
+| Evidence | SHA-256 |
+|---|---|
+| `install.json` | `1d22e28a2ea4421645022ee56b000e118d350d6fca0f73669d4ae3975c8a0ca5` |
+| `registration.json` | `82d9a0dfb36778fc58b073aee445318171835c62d919564780d3f0bd1731abed` |
+| Both aliases of the 353-byte private stage file, mode 0600 | `b3f36363d636ac601427d9f56c949ba4c9c8bc143956f46c090cf9a315cf3099` |
+
+## SUB0 resource client permissions
+
+**2026-12-19, OLED55C14LB, 03.53.45 reference firmware. Verified metadata.**
+The owner reported the TV on. One pinned connection closed after 2,218 ms
+of work and four `com.webos.service.bus/queryServicePermissions` queries.
+The installed appinfo and executable matched [Readiness 0.1.2](../build.md#sub0-readiness-012).
+Its generated manifest pointed to the checked private role and app client
+file. The regular role matched the reader executable, allowed
+`com.webos.rm.client.*` and listed `com.webos.media` in both directions.
+The main app client file listed only `public`.
+
+The other three lookup keys below were metadata subjects only. We compared
+each with the fourth subject, `com.webos.media`, using exact API paths
+and client groups in the sending direction.
+
+| Resource client lookup | Media methods with overlap | Callbacks with overlap |
+|---|---|---|
+| Broad pattern `com.webos.rm.client.*` | 5/5 | 0/2, exact callback rules absent |
+| Library pattern `com.webos.rm.client._*` | 5/5 | 2/2 |
+| Synthetic name matching the library pattern | 5/5 | 2/2 |
+
+The latter two replies were byte-identical. All seven exact intersections
+were `private`. [Method details and caller path](../research/c1-hdmi-interface-map.md#native-sub-scaler-reservation).
+**Runtime admission and SUB allocation remain unknown.** No name registration,
+app launch, media call, HDMI acquisition, playback, display or policy change.
+
+Private evidence in `build/phase-2/c1-sub0-role-20261219-001/` (SHA-256).
+The receipt includes every file and successful query hash.
+
+| Evidence | Hash |
+|---|---|
+| `read.cjs` | `272dcdc9a3455081a826d9db9aeb11b878c05597db21a8e6253b2b0a9438ef4d` |
+| `receipt.json` | `26cb129ba139d9a9288b266158f04cd49feebdef242a97ab4fb146c4518d16be` |
+| `private-role.json` | `1c5ac43de5cb50355eac4823178b5ba1316c3d9c5c90e93f1eaf540eda5ad5d1` |
+| `media.json` | `c54d1d0d2dec854d164ce838fad510d65168dac9e79920c3d526b39c22660881` |
+| `wildcard.json` | `94b1e19437b3b5c0a8a0ce4a0227d4c5d2b11f8c21ad34c9d3ecf13a957de39f` |
+| `callbackPattern.json`, `example.json` | `32962b8d3607c9afebb4fad369381297ced4582b9d4ad87e3348f2862d53128d` |
+
+## SUB0 Readiness 0.1.2 launch
+
+**2026-12-19, OLED55C14LB, 03.53.45 reference firmware. Verified display
+status read.** The owner confirmed Glasshouse Home with no preview. The
+installer verified Home and the stopped 0.1.1 reader, checked the staged
+[IPK](../build.md#sub0-readiness-012) and upgraded only
+`io.github.tpapaz.multiview.hdmisub`. It confirmed 0.1.2 was stopped
+and removed staging. The manifest, reader (`227c7a1c9aa9`) and icon
+matched the expected hashes. Both trace slots were unused.
+
+SAM acknowledged one launch from Home. The nine-second monitor matched
+one app-originated `com.webos.service.videooutput/getStatus` request
+(`subscribe:false`) to one successful reply by token and reversed unique
+endpoints. Both MAIN and SUB0 appeared once with `connected:false` and
+an empty or `unknown` context. No other display method from the app
+appeared. The owner saw a green outline.
+
+| Reader elapsed time | Stage |
+|---|---|
+| 0–5 ms | Registered the app name and reached identity, attach and dispatcher startup |
+| 13–69 ms | SDL initialization to window creation |
+| 126–455 ms | Focus check to status query |
+| 455–472 ms | Status query to parsed result 0 |
+| 5,484–5,653 ms | Exit intent 0, graphics cleanup, SDL quit, worker join, unregister and closed |
+
+TV log clock recorded exec at 18:51:16.404461, a duplicate-name message
+at 18:51:16.442636 and SAM APP_CLOSED at 18:51:22.082529 with wait
+status 0. The warning coexisted with a successful exchange. Its source
+remains unknown. The reader was running at 766 and 2,502 ms after
+dispatch and absent at 6,499 and 8,407 ms. Home was foreground again.
+The owner confirmed normal Home, remote and sound. Both pinned connections
+and the monitor closed. No HDMI acquisition, playback, input switching,
+scaler request, display changes through videooutput or policy edits.
+This closes the read test. Scaler availability and write access remain unknown.
+
+Private receipts in `build/phase-2/c1-sub0-status-20261219-002/` (SHA-256)
+
+| Evidence | Hash |
+|---|---|
+| `install.json` | `0b356731d7c5a25ceb4d24be62a06554158bbadc949eb2e8655d0b0299942807` |
+| `status.json` including the complete stage sequence | `acec319647ce936d9b624ac6973c4ce20702be51d9f755f44bf8c6635d37edf2` |
+| Both private 246-byte `readiness-0.1.2.log` aliases, reconstructed from the sequence | `f63f74e0ee7ea141c9880cacfe4595d431633098c64a9431cab4a79a2c02b353` |
+
+## SUB0 Readiness 0.1.1 launch
+
+**2026-12-19, OLED55C14LB, 03.53.45 reference firmware.** The owner
+confirmed Glasshouse Home with no preview or sound and a powered PS5
+on HDMI 4. Home was foreground before installation and launch. The
+installer found 0.1.0 stopped, verified the staged [0.1.1 reader](../build.md#sub0-readiness-011)
+and upgraded only `io.github.tpapaz.multiview.hdmisub`. Version 0.1.1
+was listed and stopped. Staging was removed. The installed manifest,
+executable (`c5ff9f4e84c3`) and icon matched all three expected hashes.
+
+SAM acknowledged one launch. New app-specific log entries follow.
+
+| TV log clock | Event |
+|---|---|
+| 18:18:11.952521 | Launcher exec for the verified reader |
+| 18:18:12.004460 | LS2 reported the same app name already existed |
+| 18:18:39.986904 | SAM APP_CLOSED with raw wait status 14 (SIGALRM) |
+
+The app appeared in running samples from 771 through 11,614 ms and was
+absent at 30,085 ms. The nine-second app-filtered monitor saw no matching
+`getStatus` request. It ended before the process did. Display access is
+**unknown**. The [28.034 s interval](../research/c1-hdmi-interface-map.md#sub0-readiness-startup)
+fits the reader's alarm. No normal stage code was available.
+
+The owner reported a stuck loader followed by Glasshouse Home and supplied
+photos of both. No colored outline was reported. Home was foreground again
+and the owner confirmed normal sound and remote response. The monitor and
+both pinned connections closed. No retry, HDMI acquisition, playback,
+input switch, scaler request, policy edit or picture build deployment.
+
+Private receipts in `build/phase-2/c1-sub0-status-20261219-001/` (SHA-256)
+
+| File | Hash |
+|---|---|
+| `install.json` | `9ce8aef72c30acf39a220d713ccb954a5138872b566017095d1de2c12f9606bf` |
+| `status.json` | `8e78cb2c960b5af75c5edc5dd2f44bf9edaa1fd3988d796484e54f2676252813` |
+
+## SUB0 readiness launch
+
+**2026-12-17, OLED55C14LB, 03.53.45 reference firmware.** The owner
+dismissed the screensaver and confirmed Glasshouse Home. The installed
+0.1.0 manifest, status executable (`130d02e6207d`) and icon matched
+the [installation](#hdmi-1-sub0-readiness-installation). The app was
+absent from the running list. SAM acknowledged exactly one normal launch.
+The owner saw loading and a return to Home, with no outline reported,
+and confirmed normal operation, sound and remote control.
+
+| TV log clock | Own-app evidence |
+|---|---|
+| 20:37:06.448636 | Launcher exec for the readiness binary |
+| 20:37:06.621551 | LS2 reported that the service name `io.github.tpapaz.multiview.hdmisub` already existed |
+| 20:37:06.792000 | SAM APP_CLOSED with wait status 256, normal process exit code 1 |
+
+The exec-to-close interval was about 343 ms. SAM showed no running
+instance at 832, 2634, 6494 or 8390 ms after dispatch on the host.
+The app-filtered monitor saw no matching `getStatus` call. The
+[startup failure](../research/c1-hdmi-interface-map.md#sub0-readiness-startup)
+preceded the query. Access remains **unknown**. No retry, acquisition,
+playback, input switching, deployment or policy change. The launch
+connection and five bounded read-only log checks closed. No further
+launch is authorized by this run.
+
+Private receipts in `build/phase-2/c1-sub0-status-20261217-001/` (SHA-256)
+
+| File | Hash |
+|---|---|
+| `status.json` | `072dc37d877df012f264c7a963c91fca38bfd51e2eb59e054e9989069bac9338` |
+| `pair.json` | `c04b48f6ebb2ce2cc44ca7c20d702421ea7d6f0eabf88f4f31905f4949dcd3a4` |
+| `registration.json` | `ad53c34cb51527ee4883459d9f3ed0aa5b43c9214300b2d52c4a87761f0553b7` |
+
+## HDMI 1 SUB0 readiness installation
+
+**2026-12-17, OLED55C14LB, 03.53.45 reference firmware.** The owner
+confirmed the TV was on and authorized installation and permission
+comparison only. The new ID was absent before installation. The staged
+[readiness IPK](../build.md#hdmi-1-on-sub0) matched its receipt. The
+developer installer reported success for `io.github.tpapaz.multiview.hdmisub`
+0.1.0. The installed list confirmed the version and the running list
+showed the app absent. Temporary staging was removed. The installed
+manifest, executable (`130d02e6207d`) and icon matched all three saved
+hashes. Both pinned connections closed normally.
+
+Three bus metadata queries returned four client groups for the installed
+ID, up from three [before installation](#hdmi-1-sub0-compatibility).
+We compared exact and wildcard rules for the same paths in both snapshots.
+
+| Declared group coverage | Before | Installed |
+|---|---|---|
+| videooutput `getStatus`, `register`, `connect`, `setVideoData`, `display/setDisplayWindow`, `disconnect`, `unregister` | 0/7 | 7/7 |
+| media `registerPipeline`, `tryAcquire`, `release`, `unregisterPipeline` | 0/4 | 0/4 |
+
+No launch, picture binary deployment, media or display call, input
+switch or manual policy change. Runtime admission remains unknown.
+Private receipts in `build/phase-2/c1-sub0-install-20261217-001/` (SHA-256)
+
+| File | Hash |
+|---|---|
+| `install.json` | `635471254f96eb50915c324bdba5e864a510c9ab6b1cc45e31bd513eea6222d5` |
+| `after.json` | `58a39a20c605f16caef8767dc4fddf6c863764f27e916b2f5e1e6a7f844a8881` |
+
+## HDMI 1 SUB0 compatibility
+
+**2026-12-17, OLED55C14LB, 03.53.45 reference firmware.** The owner
+reported the TV awake on Home. Two pinned read-only connections closed
+normally. The first resolved and read the C and C++ resource clients
+and queried the bus about the uninstalled `.hdmisub` ID, media and
+videooutput. The second checked the [corrected window path](../research/c1-hdmi-interface-map.md#sub0-client-compatibility)
+against fresh app and videooutput metadata. Five permission queries in
+total. No app installation or launch, resource requests, display calls,
+input changes or policy edits.
+
+Both library links resolved in `/usr/lib` to version 1.0.0. The C wrapper
+was 17,820 bytes. The 99,736-byte C++ provider matched the retained copy.
+The hub returned three client groups for the app ID on each read. None
+matched the four media or seven display methods, including `getStatus`
+and `/display/setDisplayWindow`. The latter had an exact rule and a
+wildcard. The original root path matched only a wildcard. This is a
+pre-install snapshot. Runtime admission and HDMI playback were untested.
+
+Private records in `build/phase-2/c1-sub0-compat-20261217-001/` (SHA-256)
+
+| File | Hash |
+|---|---|
+| `compat.json` | `8920b53ff9da8560c0ebfbad03c623bb1e3d3b94c42b96aa3e8fa426b948a043` |
+| `window.json` | `edcff2398da96dbdbae664fb517ec46e2efaaafe4e06d863d013b69a7239575c` |
+| `c.elf` | `2eda533b0a2f72191d78eb10fb7f9ce359b7a507ecb7ae617a72bbea3a16cb99` |
+
 ## AVF provider lookup
 
 **2026-12-15, OLED55C14LB, 03.53.45 reference firmware.** The owner

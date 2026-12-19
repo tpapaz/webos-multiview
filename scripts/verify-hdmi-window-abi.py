@@ -9,7 +9,7 @@ import sys
 root = Path(__file__).resolve().parents[1]
 binary, output = map(Path, sys.argv[1:3])
 extra = sys.argv[3:]
-assert extra in ([], ['--with-clip'])
+assert extra in ([], ['--with-clip'], ['--with-resource-client'])
 runtime = root / 'build/phase-2/admission-runtime-20261111'
 old = json.loads((root / 'build/phase-1/abi-endurance-0.1.3.json').read_text())['firmwareLibrarySha256']
 files = {}
@@ -22,8 +22,17 @@ for inventory in ['inventory.json', 'transitive-inventory.json']:
 for name in ['libluna-service2.so.3', 'libjson-c.so.4']:
     files['/usr/lib/' + name] = root / 'build/phase-1/firmware-inspection/native-idle' / name
 files['/usr/lib/libSDL2-2.0.so.0'] = root / 'build/phase-1/firmware-inspection/libSDL2-2.0.so.0'
-if extra:
+if extra == ['--with-clip']:
     files['/usr/lib/libplayerAPIs.so.1'] = root / 'build/phase-1/firmware-inspection/libplayerAPIs.so.1'
+if extra == ['--with-resource-client']:
+    for name, path, digest in (
+        ('libresource_mgr_client_c.so.1', 'c1-sub0-compat-20261217-001/c.elf',
+         '2eda533b0a2f72191d78eb10fb7f9ce359b7a507ecb7ae617a72bbea3a16cb99'),
+        ('libresource_mgr_client.so.1', 'hdmi-resource-client-evidence-20261116-001/resource-client.elf',
+         '5f731199a4af70956cb186cd51f5c0d4cc82b16a92519ec0a0ea80b3eb988cd3')):
+        provider = runtime.parent / path
+        assert hashlib.sha256(provider.read_bytes()).hexdigest() == digest
+        files['/usr/lib/' + name] = provider
 for file in files.values():
     if file.name in old:
         assert hashlib.sha256(file.read_bytes()).hexdigest() == old[file.name]

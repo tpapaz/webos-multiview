@@ -18,7 +18,7 @@ Before preparing an experiment, read the [device plan](device-tests/current-plan
 
 | Area | Entry points |
 |---|---|
-| HDMI 1 alone on SUB0 | [Native controller](../native/phase2-hdmi-sub0/session.cpp) and [ARM adapter](../native/phase2-hdmi-sub0/main.cpp). [Build and readiness package](build.md#hdmi-1-on-sub0) · [Device gates](device-tests/current-plan.md#hdmi-1-alone-on-sub0) |
+| HDMI 1 alone on SUB0 | [Native controller](../native/phase2-hdmi-sub0/session.cpp) and [ARM adapter](../native/phase2-hdmi-sub0/main.cpp). [Registration package](build.md#sub0-registration-014) · [Readiness package](build.md#sub0-readiness-012) · [Device gates](device-tests/current-plan.md#hdmi-1-alone-on-sub0) |
 | Native HDMI 4 control | [0.1.12 contract](../native/phase2-hdmi-candidate-0.1.12/README.md), shared session in `native/phase2-hdmi-picture`, SDL/LS2 adapter in `native/phase2-hdmi-dispatch`, bounded dispatch in `native/phase2-context-dispatch` and the [four-method UTP policy](../native/phase2-hdmi-window/policy/README.md). |
 | Browser probes | [Single HDMI preview](../apps/phase2-hdmi-preview/preview.js) and [HDMI pair and tuner probe](../apps/phase2-hdmi-pair/pair.js). [Packaging and tests](build.md#browser-hdmi-preview) |
 | Native research probes | [HDMI 1 ownership core](../native/phase2-media-registration/ownership.cpp) and [HDMI 4 plus silent clip probe](../native/phase2-hdmi-clip/main.cpp). [Ownership build](build.md#hdmi-1-ownership-probe-core) · [Clip build](build.md#hdmi-4-and-silent-clip-probe) |

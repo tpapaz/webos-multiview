@@ -31,10 +31,13 @@ bool matches(Value obj, const char* key, const std::string& expected) {
 }
 }
 
+#ifndef SUB0_REGISTRATION
 State inspect(const std::string& reply, const std::string& id) {
     auto root = parse(reply);
+    if (!field(root.get(), "returnValue", json_type_boolean)) return State::Unknown;
+    if (!flag(root.get(), "returnValue")) return State::Rejected;
     Value video = field(root.get(), "video", json_type_array);
-    if (!flag(root.get(), "returnValue") || !video) return State::Unknown;
+    if (!video) return State::Unknown;
     Value main = nullptr, sub = nullptr;
     for (size_t i = 0; i < size_t(json_object_array_length(video)); ++i) {
         Value row = json_object_array_get_idx(video, i);
@@ -55,6 +58,139 @@ State inspect(const std::string& reply, const std::string& id) {
         return State::Busy;
     return busy ? State::MainChanged : State::Owned;
 }
+
+#endif
+#if defined(SUB0_PICTURE) || defined(SUB0_REGISTRATION)
+namespace {
+#ifdef SUB0_PICTURE
+std::string identifier(Value row, const char* key) {
+    auto v = field(row, key, json_type_string);
+    if (!v || json_object_get_string_len(v) > 192) return {};
+    const std::string text = json_object_get_string(v);
+    return matches(row, key, text) &&
+           text.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._:+=/-") ==
+               std::string::npos ? text : "";
+}
+#endif
+
+// json-c keeps only the last copy of a key. Account for all separators,
+// including the envelope when reading a picture-lab trace.
+bool flatMessage(const std::string& line, Value row, Value payload) {
+    if (!payload) return false;
+    int fields = (row ? json_object_object_length(row) : 0) + json_object_object_length(payload);
+    bool quoted = false;
+    for (size_t i = 0; i < line.size(); ++i) {
+        if (quoted && line[i] == '\\') ++i;
+        else if (line[i] == '"') quoted = !quoted;
+        else if (!quoted && line[i] == ':') --fields;
+    }
+    return fields == 0;
+}
+bool success(Value payload, const std::string& id) {
+    auto error = field(payload,"errorCode",json_type_int);
+    return error && json_object_get_int64(error) == 0 && flag(payload,"returnValue") &&
+           matches(payload,"mediaId",id) && matches(payload,"errorText","No Error") &&
+           json_object_object_length(payload) == 4;
+}
+bool validId(const std::string& id) {
+    return !id.empty() && id.size() <= 128 &&
+        id.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._:-") == std::string::npos;
+}
+}
+
+#ifdef SUB0_REGISTRATION
+bool acceptReply(Reply expected, const std::string& text, std::string& id) {
+    auto root = parse(text);
+    auto payload = root.get();
+    if (!flatMessage(text, nullptr, payload) || text.find('\\') != std::string::npos) return false;
+    if (expected == Reply::Registration) {
+        auto value = field(payload, "connectionId", json_type_string);
+        if (!id.empty() || !value || json_object_object_length(payload) != 1) return false;
+        std::string current(json_object_get_string(value), json_object_get_string_len(value));
+        if (!validId(current)) return false;
+        id.swap(current);
+        return true;
+    }
+    if (id.empty()) return false;
+    if (expected == Reply::Acknowledgment)
+        return json_object_object_length(payload) == 1 && flag(payload,"subscription");
+    return success(payload, id);
+}
+#else
+// The C wrapper consumes both subscription replies internally. Only accept
+// the exchange for the ID read from this attempt's ResourceManagerClient.
+bool confirmed(const Registration& registration, bool requireRemoval) {
+    const auto& id = registration.id;
+    const auto& trace = registration.trace;
+    if (!validId(id) || trace.empty() || trace.size() > traceLimit || trace.back() != '\n') return false;
+    std::string client, peer, name;
+    int64_t opened = 0, subscribed = 0, removed = 0;
+    // Both TX and RX can describe one message. Accept each copy once.
+    unsigned seen[7]{}, next = 0, lines = 0;
+    auto record = [&](unsigned stage, unsigned direction) {
+        if (stage > next || (seen[stage] & direction)) return false;
+        if (stage == next) ++next;
+        seen[stage] |= direction;
+        return true;
+    };
+    for (size_t pos = 0; pos < trace.size();) {
+        const auto end = trace.find('\n', pos);
+        const auto line = trace.substr(pos, end - pos);
+        auto envelope = parse(line);
+        pos = end + 1;
+        auto row = envelope.get();
+        const unsigned direction = matches(row,"transport","TX") ? 1 : matches(row,"transport","RX") ? 2 : 0;
+        if (++lines > 64 || !row || !direction) return false;
+        auto payload = field(row,"payload",json_type_object);
+        const auto from = identifier(row,"senderUniqueName"), to = identifier(row,"destinationUniqueName");
+        if (matches(row,"type","call")) {
+            if (!matches(row,"destination","com.webos.media")) continue;
+            const auto sender = identifier(row,"sender");
+            const bool opening = matches(row,"method","registerPipeline");
+            constexpr char prefix[] = "com.webos.rm.client._";
+            if (opening && sender.find(prefix) == 0 && sender.size() >= sizeof(prefix)) {
+                if (client.empty()) { client = from; peer = to; name = sender; }
+            } else if (client.empty() || from != client) continue;
+            auto token = field(row,"token",json_type_int);
+            if (client.empty() || peer.empty() || client == peer || from != client || to != peer ||
+                sender != name || !flatMessage(line,row,payload) || !token || json_object_get_int64(token) <= 0 ||
+                json_object_get_int64(token) > UINT32_MAX) return false;
+            const auto number = json_object_get_int64(token);
+            if (opening) {
+                if (json_object_object_length(payload) != 3 || !matches(payload,"type","media") || !matches(payload,"appId","") ||
+                    !field(payload,"reserved",json_type_boolean) || flag(payload,"reserved") ||
+                    (opened && number != opened) || !record(0,direction)) return false;
+                opened = number;
+            } else if (requireRemoval && matches(row,"method","unregisterPipeline")) {
+                if (json_object_object_length(payload) != 1 || !matches(payload,"connectionId",id) ||
+                    number == opened || number == subscribed || (removed && number != removed) ||
+                    !record(5,direction)) return false;
+                removed = number;
+            } else {
+                if (!matches(row,"method","subscribe") || json_object_object_length(payload) != 1 || !matches(payload,"mediaId",id) ||
+                    number == opened || (subscribed && number != subscribed) || !record(2,direction)) return false;
+                subscribed = number;
+            }
+        } else if (!client.empty() && from == peer && to == client) {
+            auto token = field(row,"replyToken",json_type_int);
+            if (!matches(row,"type","return") || !token || !flatMessage(line,row,payload)) return false;
+            const auto number = json_object_get_int64(token);
+            if (number == opened) {
+                if (!matches(payload,"connectionId",id) || json_object_object_length(payload) != 1 ||
+                    !record(1,direction)) return false;
+            } else if ((subscribed && number == subscribed) || (removed && number == removed)) {
+                if (number == subscribed && flag(payload,"subscription")) {
+                    if (json_object_object_length(payload) != 1 || !record(3,direction)) return false;
+                } else {
+                    if (!success(payload, id) || !record(number == removed ? 6 : 4,direction)) return false;
+                }
+            } else return false;
+        }
+    }
+    return next == (requireRemoval ? 7u : 5u);
+}
+#endif
+#endif
 
 #ifdef SUB0_PICTURE
 namespace {
@@ -82,10 +218,17 @@ Result attempt(Platform& device) {
         return inspect(device.call("getStatus", query, cleanup), id);
     };
     if (status("") != State::Idle) return Result::Blocked;
-    const auto id = device.reserve();
-    if (id.empty() || id.size() > 128 ||
-        id.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._:-") != std::string::npos)
-        return device.finish() ? Result::Blocked : Result::Unconfirmed;
+    std::string id;
+    {
+        auto registration = device.reserve();
+        if (!confirmed(registration)) {
+            // No scaler request was made. Attempt unregister once, then let
+            // the app close normally even if delivery cannot be verified.
+            device.finish();
+            return Result::SubscriptionUnconfirmed;
+        }
+        id.swap(registration.id);
+    }
     const auto units = checkedUnits(device.acquire(), id);
     if (units.empty()) {
         device.finish();
@@ -114,7 +257,7 @@ Result attempt(Platform& device) {
     bool running = flag(reply.get(), "returnValue") && field(reply.get(), "planeID", json_type_int) &&
         owned() && ok("setVideoData", "{" + sink +
             R"(,"contentType":"HDMI","width":1920,"height":1080,"frameRate":60,"scanType":"progressive"})") &&
-        owned() && ok("setDisplayWindow", "{" + sink +
+        owned() && ok("display/setDisplayWindow", "{" + sink +
             R"(,"fullScreen":false,"displayOutput":{"x":480,"y":270,"width":960,"height":540}})");
     for (int i = 0; running && i < 8; ++i) running = owned() && device.wait(750);
 

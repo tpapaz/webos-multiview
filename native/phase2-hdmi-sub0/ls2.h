@@ -1,0 +1,178 @@
+#pragma once
+#include "progress.h"
+#include "session.h"
+#include <cstring>
+#include <glib.h>
+#include <luna-service2/lunaservice.h>
+
+extern "C" bool LSRegisterPubPriv(const char*, LSHandle**, bool, LSError*);
+
+namespace inset {
+struct Error {
+    LSError value;
+    Error() { LSErrorInit(&value); }
+    ~Error() { LSErrorFree(&value); }
+};
+
+#ifdef SUB0_REGISTRATION
+// Only the SDL thread iterates this private context. Keep all callback
+// storage alive until the resource handle has been unregistered.
+class DirectClient {
+    // Trace only a failure class or the number of validated replies.
+    enum Fault { None=0, Send=-1, Token=-2, Timeout=-3, Envelope=-4,
+                 Sender=-5, Payload=-6, Interrupted=-7, Extra=-8, HubError=-9 };
+    struct Call {
+        DirectClient* owner;
+        unsigned expected;
+        unsigned received = 0;
+        LSMessageToken token = LSMESSAGE_TOKEN_INVALID;
+        gint64 expires = 0;
+        Fault fault = None;
+        bool pending = false;
+        bool complete() const { return !fault && received == expected; }
+        bool reject(Fault reason) {
+            if (!fault) fault = reason;
+            return true; // LS2 callback handled. Never treat this as confirmation.
+        }
+        int status() const { return fault ? int(fault) : int(received); }
+    };
+    Call registration{this,1}, subscription{this,2}, removal{this,1};
+    GMainContext* context = nullptr;
+    LSHandle* handle = nullptr;
+    std::string id, peer;
+    bool disconnected = false, stopped = false, logged = true;
+    Progress& progress;
+
+    static std::string instanceName() {
+        // Fresh per attempt. Never use a saved name or retry a collision.
+        unsigned char bytes[14];
+        const int fd = open("/dev/urandom", O_RDONLY | O_CLOEXEC | O_NONBLOCK);
+        if (fd < 0) return {};
+        const auto n = read(fd, bytes, sizeof(bytes));
+        close(fd);
+        if (n != sizeof(bytes)) return {};
+        constexpr char alphabet[] = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+        std::string name = "com.webos.rm.client._";
+        for (auto byte : bytes) name += alphabet[byte % (sizeof(alphabet)-1)];
+        return name;
+    }
+    static void lost(LSHandle*, void* data) {
+        static_cast<DirectClient*>(data)->disconnected = true;
+    }
+    bool openClient() {
+        const auto name = instanceName();
+        if (name.empty()) return false;
+        context = g_main_context_new();
+        Error err;
+        LSHandle* opened = nullptr;
+        if (!context || !LSRegisterPubPriv(name.c_str(), &opened, false, &err.value) || !opened) return false;
+        handle = opened;
+        const char* actual = LSHandleGetName(handle);
+        return actual && name == actual && LSSetDisconnectHandler(handle, lost, this, &err.value) &&
+               LSGmainContextAttach(handle, context, &err.value);
+    }
+    static bool receive(LSHandle* h, LSMessage* message, void* data) {
+        auto& call = *static_cast<Call*>(data);
+        auto& client = *call.owner;
+        if (call.expected == 1) call.pending = false; // LS2 consumed this single reply.
+        if (call.fault || call.received >= call.expected) return call.reject(Extra);
+        if (client.disconnected || h != client.handle || !message) return call.reject(Envelope);
+        if (g_get_monotonic_time() >= call.expires) return call.reject(Timeout);
+        if (!call.token || LSMessageGetResponseToken(message) != call.token) return call.reject(Token);
+        if (LSMessageIsHubErrorMessage(message)) return call.reject(HubError);
+        const auto* service = LSMessageGetSenderServiceName(message);
+        const auto* sender = LSMessageGetSender(message);
+        const auto* payload = LSMessageGetPayload(message);
+        const bool first = &call == &client.registration;
+        const auto expected = first ? Reply::Registration :
+            (&call == &client.subscription && !call.received ? Reply::Acknowledgment : Reply::Success);
+        if (!service || std::strcmp(service, "com.webos.media") || !sender || !*sender ||
+            strnlen(sender,129) > 128 || (!first && sender != client.peer)) return call.reject(Sender);
+        if (!payload || strnlen(payload,4097) > 4096 || !acceptReply(expected, payload, client.id))
+            return call.reject(Payload);
+        if (first) client.peer = sender;
+        ++call.received;
+        return true;
+    }
+    template<class Cancel>
+    void exchange(Call& call, const char* uri, const std::string& body, Cancel cancelled) {
+        const bool multi = &call == &subscription;
+        const bool cleanup = &call == &removal;
+        stopped |= cancelled();
+        if (disconnected || (!cleanup && (stopped || !logged))) return;
+        Error err;
+        call.expires = g_get_monotonic_time() + 500000;
+        call.pending = true;
+        const bool sent = (multi ? LSCall : LSCallOneReply)(
+            handle, uri, body.c_str(), receive, &call, &call.token, &err.value);
+        if (!sent || !call.token || (&call != &registration && call.token == registration.token) ||
+            (cleanup && call.token == subscription.token)) {
+            call.reject(sent ? Token : Send);
+            call.pending = false;
+            return;
+        }
+        // Even after Back, drain an outstanding registration for its ID.
+        // Cleanup is independent of subscription success or cancellation.
+        while (!disconnected && !call.fault && !call.complete() && g_get_monotonic_time() < call.expires) {
+            stopped |= cancelled();
+            if (multi && stopped) break;
+            if (!g_main_context_iteration(context, false)) g_usleep(2000);
+        }
+        if (disconnected || (multi && stopped)) call.reject(Interrupted);
+        if (!call.complete() || g_get_monotonic_time() >= call.expires) call.reject(Timeout);
+    }
+    bool cancel(Call& call) {
+        if (!call.pending) return true;
+        call.pending = false;
+        Error err;
+        return !disconnected && LSCallCancel(handle, call.token, &err.value);
+    }
+public:
+    explicit DirectClient(Progress& log) : progress(log) {}
+    template<class Cancel>
+    int run(Cancel cancelled) {
+        if (!progress.mark("rm-open")) return 73;
+        const auto limit = g_get_monotonic_time() + 1000000;
+        const bool ready = openClient() && !disconnected && g_get_monotonic_time() < limit;
+        logged &= progress.mark("rm-ready", ready);
+        if (ready) {
+            logged &= progress.mark("rm-register");
+            exchange(registration, "luna://com.webos.media/registerPipeline",
+                     R"({"type":"media","appId":"","reserved":false})", cancelled);
+            logged &= progress.mark("rm-registered", registration.status());
+            if (registration.complete()) {
+                logged &= progress.mark("rm-subscribe");
+                exchange(subscription, "luna://com.webos.media/subscribe",
+                         "{\"mediaId\":\"" + id + "\"}", cancelled);
+            }
+            logged &= progress.mark("rm-replies", subscription.received);
+            if (!id.empty()) {
+                logged &= progress.mark("rm-unregister");
+                exchange(removal, "luna://com.webos.media/unregisterPipeline",
+                         "{\"connectionId\":\"" + id + "\"}", cancelled);
+            }
+            logged &= progress.mark("removal", removal.status());
+        }
+        bool cleared = cancel(registration);
+        cleared &= cancel(removal);
+        cleared &= cancel(subscription);
+        logged &= progress.mark("subscription", subscription.status());
+        logged &= progress.mark("rm-cancelled", cleared);
+        Error err;
+        if (handle && !LSUnregister(handle, &err.value)) {
+            progress.mark("rm-closed", 0);
+            _exit(75); // Do not unwind live callback storage.
+        }
+        if (context) g_main_context_unref(context);
+        logged &= progress.mark("rm-closed", !disconnected);
+        if (!logged) return 73;
+        if (!ready) return 77;
+        if (!cleared || disconnected || (!id.empty() && !removal.complete())) return 79;
+        if (stopped || cancelled()) return 26;
+        if (!registration.complete()) return 78;
+        if (!subscription.complete()) return 76;
+        return 0;
+    }
+};
+#endif
+}

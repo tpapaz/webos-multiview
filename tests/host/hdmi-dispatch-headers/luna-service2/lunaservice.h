@@ -8,5 +8,10 @@ void LSErrorInit(LSError*);void LSErrorFree(LSError*);bool LSRegisterPubPriv(con
 const char* LSHandleGetName(LSHandle*);bool LSGmainContextAttach(LSHandle*,GMainContext*,LSError*);
 bool LSSetDisconnectHandler(LSHandle*,void(*)(LSHandle*,void*),void*,LSError*);
 bool LSCallOneReply(LSHandle*,const char*,const char*,LSFilterFunc,void*,LSMessageToken*,LSError*);
+bool LSCall(LSHandle*,const char*,const char*,LSFilterFunc,void*,LSMessageToken*,LSError*);
+bool LSMessageIsHubErrorMessage(LSMessage*);
+LSMessageToken LSMessageGetResponseToken(LSMessage*);
+const char* LSMessageGetSenderServiceName(LSMessage*);
+const char* LSMessageGetSender(LSMessage*);
 bool LSCallCancel(LSHandle*,LSMessageToken,LSError*);bool LSUnregister(LSHandle*,LSError*);const char* LSMessageGetPayload(LSMessage*);
 }

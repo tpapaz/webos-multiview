@@ -1,6 +1,6 @@
 # Current status
 
-LG OLED55C14LB · firmware 03.53.45 · updated 2026-12-17.
+LG OLED55C14LB · firmware 03.53.45 · updated 2026-12-19.
 [Research history](docs/research/c1-hdmi-evidence-ledger.md#research-history) · [Roadmap](ROADMAP.md) · [Device procedure](docs/device-tests/current-plan.md)
 
 **The app can show HDMI 4 and HDMI 1 individually.** The in-app pair trial
@@ -16,11 +16,75 @@ without connecting MAIN. The app supplies a selector and fixed 1080p60
 metadata. It does not open a receiver. Whether a powered laptop can feed
 that path without an HDMI switch is the main unknown.
 
-**Next is a [read-only TV compatibility check](docs/device-tests/current-plan.md#hdmi-1-alone-on-sub0).**
-Only the status reader (`.hdmisub` 0.1.0) is ABI-checked and packaged.
-The picture binary needs the C resource client, normal app access and
-confirmed recovery. Neither binary has run on the TV. Keep active trials
-paused and preserve the installed prototypes.
+**[SUB0 Readiness 0.1.2 verified display status access before the upgrade.](docs/device-tests/c1-journal.md#sub0-readiness-012-launch)**
+One launch from Glasshouse Home received a matched successful `getStatus`
+reply under the app's own name. MAIN and SUB0 both reported disconnected
+with vacant contexts. The owner saw green and confirmed normal operation
+after exit 0. The duplicate-name warning persisted with [continuous
+dispatch](docs/research/c1-hdmi-interface-map.md#sub0-readiness-startup)
+but did not prevent the read. No further readiness launch is needed.
+
+**[C1 permission metadata covers the native resource client](docs/device-tests/c1-journal.md#sub0-resource-client-permissions).**
+The 0.1.2 private role allows the library's generated name and both
+directions with the media service. All five methods and both callbacks
+share the `private` group for the underscore-prefixed name. The earlier
+[0/4 result](docs/device-tests/c1-journal.md#hdmi-1-sub0-readiness-installation)
+applies to the main app ID. No policy change is indicated.
+
+**[A disconnected client can release all three SUB units offline](docs/research/c1-hdmi-interface-map.md#client-loss-before-grant-delivery).**
+With the subscription in place, the saved C1 handlers reclaimed the
+undelivered grant and a new ID obtained all three units. MAIN stayed
+intact. When subscribe failed and connected status had consumed the
+service watch, disconnect left the grant held. Runtime allocation
+and grant notification delivery remain untested.
+
+**[The subscription check passed offline](docs/research/c1-hdmi-interface-map.md#subscription-confirmation-before-acquisition).**
+The picture lab allowed one request on a matched subscription and none
+in ten negative replays. The SDK C client hides the replies. The lab uses
+a short, filtered `ls-monitor` child under the app's own permissions.
+The first device attempt stopped during observer startup.
+
+**[SUB0 Registration 0.1.3 was superseded after one launch](docs/device-tests/c1-journal.md#sub0-registration-013-launch).**
+The single launch accepted OK, returned 77 before client creation and
+closed normally with a failure result. The owner saw amber, red and Home
+and confirmed normal operation. No registration, subscription or removal
+exchange occurred with the media service. The observer failure cause is
+unknown. The [IPK](docs/build.md#sub0-registration-013) excludes acquisition,
+display service calls and playback.
+
+**[The native C++ client cannot confirm subscription through its public API](docs/research/c1-hdmi-interface-map.md#can-the-native-client-confirm-its-own-subscription).**
+Both saved replies, missing replies and a failed send gave the app the
+same registration success and ID. Separate status events did trigger
+callbacks. The SDK and C1 registration symbols also differ. Close this
+route and leave the observer trial spent.
+
+**[Direct LS2 callbacks confirmed subscription and removal offline](docs/research/c1-hdmi-interface-map.md#direct-ls2-subscription-and-removal).**
+One simulated client received both replies through `LSCall` without an
+observer. A separate unregister reply matched removal in the saved server.
+Only the complete exchange passed in 29 cases. A lost removal request
+left the record present even though the client's call map was empty.
+
+**[A direct resource client fits the saved 0.1.2 role](docs/research/c1-hdmi-interface-map.md#can-the-app-create-its-own-resource-client).**
+The hub checks the executable, process role and fresh client name. No
+wrapper requirement appeared in those checks. The current packages
+retain the same identity fields. The 0.1.4 trial confirmed admission.
+
+**[SUB0 Registration 0.1.4 passed its single C1 launch](docs/device-tests/c1-journal.md#sub0-registration-014-launch).**
+The [installed app](docs/device-tests/c1-journal.md#sub0-registration-014-installation)
+is stopped. One direct resource client confirmed registration, both
+subscription replies, a separate matching removal reply and local cleanup.
+The runner flagged reversed log rows. TV timestamps and wait status 0
+confirmed a normal exit. The owner saw green and Home and confirmed normal
+operation. No acquisition or playback. Do not repeat this launch.
+
+**[Next offline](docs/device-tests/current-plan.md#hdmi-1-alone-on-sub0).**
+Test whether this direct client can handle an inbound grant notification
+and confirm release of exactly its own SUB units in saved-server replay.
+
+The [corrected picture build](docs/research/c1-hdmi-interface-map.md#sub0-client-compatibility)
+uses `/display/setDisplayWindow`. It remains local and unpackaged.
+Keep playback paused until scaler allocation, source continuity and recovery
+are established.
 
 **A separate HDMI 1 inset remains a candidate for the pair.**
 In the [linked C1 replay](docs/research/c1-hdmi-interface-map.md#can-hdmi-4-get-a-central-receiver-while-hdmi-1-keeps-its-own),
@@ -36,7 +100,7 @@ a Starfish parent created before Load. With HDMI 4 already holding MAIN,
 the child obtained all three SUB units and formatted a supplied HDMI 1
 source for SUB0. Resource cleanup left both receivers and MAIN intact.
 An unregistered parent name also yielded a grant despite a rejected owner.
-The installed app's runtime access and live HDMI 1 frames remain unverified.
+The app's own scaler grant and live HDMI 1 frames remain unverified.
 
 The [linked display replay](docs/research/c1-hdmi-interface-map.md#can-the-wrapper-add-and-remove-hdmi-1-while-hdmi-4-keeps-main)
 accepted HDMI 1 on SUB0 and removed the inset without changing HDMI 4's

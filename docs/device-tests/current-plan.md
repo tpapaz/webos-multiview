@@ -12,28 +12,73 @@ evidence needed to reopen each parked trial.
 
 ## HDMI 1 alone on SUB0
 
-**Next step, read-only.** On the awake C1 in normal use, check for
-`/usr/lib/libresource_mgr_client_c.so.1` and its resolved provider using
-the [bounded read procedure](../safety.md#standing-read-only-permission).
-Compare the ARM ABI and exports with the picture build locally. Check the
-app's declared access to resource registration, non-evicting acquisition,
-release and the six display methods plus status. Stop on missing coverage.
-No install, input switch, resource request, policy edit or launch in this step.
+**[Readiness 0.1.2 passed on the C1](c1-journal.md#sub0-readiness-012-launch).**
+Before the upgrade, the reader received its own successful
+status reply, showed green and exited normally. Both sinks appeared
+vacant in that snapshot. All reader attempts are spent. Preserve the
+private traces. Do not retry startup, repeat the unchanged
+[permission comparison](c1-journal.md#hdmi-1-sub0-readiness-installation)
+or change policy or caller identity.
 
-**Readiness package, pending separate approval.** Preserve the installed
-controls. Verify the [package receipt](../build.md#hdmi-1-on-sub0) before
-installing the separate `.hdmisub` app. With Home visible and no playback,
-launch once. It makes one status query as itself. A blue outline marks
-startup, green means both sink records look vacant, amber means busy or a
-stale context, red means no usable answer. Early exit or a persistent blue
-outline is inconclusive. Back exits. Expect automatic exit after about
-five seconds of indication. Confirm normal viewing, audio and remote
-control. Green cannot prove an available scaler or permission to write.
+**[Resource permission check complete](c1-journal.md#sub0-resource-client-permissions).**
+The 0.1.2 reader's private role and the library's generated name
+have metadata coverage for all five media methods and both callbacks.
+The 0.1.4 launch confirmed admission. A real grant is unknown. No repeat metadata
+query, alternate identity or policy change is indicated.
 
-**Picture test is blocked.** First verify the resource response shape,
-app admission, independent MAIN holder observation and bounded cleanup
-after a rejected or missing disconnect, including process exit. The lab
-binary has no qualified recovery in that case. Do not install or run it.
+**[Recovery verified conditionally offline](../research/c1-hdmi-interface-map.md#client-loss-before-grant-delivery).**
+A matching disconnect with a subscription in place reclaimed three units
+and preserved MAIN. A failed subscription followed by connected status
+and transport loss left all three units held. Registration success and
+a process timeout cannot establish recovery.
+
+**[Subscription check implemented offline](../research/c1-hdmi-interface-map.md#subscription-confirmation-before-acquisition).**
+The unpackaged lab requires both the subscription acknowledgment and
+the matched success for this registration before requesting SUB. Missing
+or invalid evidence stops the attempt and requests cleanup. A trace from
+the development connection cannot substitute for the app's own observation.
+
+**[Registration 0.1.3 attempt spent](c1-journal.md#sub0-registration-013-launch).**
+The previous build reached the observer after OK and exited
+77 before creating a resource client. Home and normal operation returned.
+Preserve the trace. Do not retry this IPK, extend the observer wait,
+elevate the monitor, change policy, substitute an external trace or
+attempt manual unregister. No media registration was made.
+
+**[C++ confirmation route closed](../research/c1-hdmi-interface-map.md#can-the-native-client-confirm-its-own-subscription).**
+The public resource client hides the subscription result. Neither status
+callback distinguished both replies from a failed send. Do not repeat
+the getter, observer or callback comparison.
+
+**[Direct callbacks passed offline](../research/c1-hdmi-interface-map.md#direct-ls2-subscription-and-removal).**
+Use one resource handle, single replies for registration and removal,
+and `LSCall` for both subscription replies. Keep the subscription until
+removal is confirmed. Treat a missing reply, failed cancellation or
+unknown registration ID as unresolved. Do not retry or use an old ID.
+The guest used synthetic transport with no real admission check.
+
+**[Registration 0.1.4 passed on C1](c1-journal.md#sub0-registration-014-launch).**
+The [installed app](c1-journal.md#sub0-registration-014-installation)
+is stopped and its exclusive trace is occupied. Registration, both
+subscription replies, the matching removal reply and local cleanup
+were confirmed. The two new SAM rows appeared in reverse order. Their
+timestamps and status confirmed a normal exit. Preserve the original
+receipt and the separate exit review. No retry or manual unregister.
+
+**Next offline.** Use the saved media server and the direct client's
+validated subscription to test one simulated three-unit SUB grant and
+release with no display connection. Require a matching inbound
+`acquireComplete` from the same media peer and a complete set of SUB
+indices for the current ID. Verify release independently of unregister
+and check that MAIN is unchanged. Include missing or late completion
+and rejected release. Keep ambiguous ownership unresolved. No live
+acquisition, new package or TV trial is authorized by this result.
+
+**Picture test is blocked.** Bound registration and acquisition, confirm
+release and unregister independently, and qualify recovery from a rejected
+or missing display disconnect and process exit. Never abandon the resource
+owner while SUB0 may still be connected. Require an independent MAIN
+holder check. Do not install or run the lab binary.
 
 When qualified and separately authorized, use one laptop on HDMI 1
 at fixed 1920 × 1080 progressive 60 Hz with a moving clock. Start from

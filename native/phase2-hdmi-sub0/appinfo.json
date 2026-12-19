@@ -1,6 +1,6 @@
 {
   "id": "io.github.tpapaz.multiview.hdmisub",
-  "version": "0.1.0",
+  "version": "0.1.2",
   "vendor": "tpapaz",
   "type": "native",
   "main": "multiview-hdmi-sub0",

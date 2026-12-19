@@ -1604,6 +1604,729 @@ passed with `npm.cmd --offline run lint`, `npm.cmd --offline run test:controls`,
 `npm.cmd --offline test` (outside the sandbox for the synthetic shell
 tests) and `git diff --check`.
 
+### SUB0 readiness startup
+
+**Verified on OLED55C14LB, 03.53.45 reference firmware, 2026-12-17.**
+The [single launch](../device-tests/c1-journal.md#sub0-readiness-launch)
+reached the native executable. The exact LS2 duplicate-service-name
+diagnostic for this app appeared between exec and close. Its format
+string is at file offset `0x2a7e4` in the saved `libluna-service2.so.3`
+(`e731f7ab993d`). SAM's wait status 256 decodes to exit 1. In
+[main.cpp](../../native/phase2-hdmi-sub0/main.cpp) at revision `5356fef`,
+line 185 returns 1 when `Device::start()` fails. The status-only
+branch calls `getStatus` at line 197 and would return 0 or 3 after
+the indication. This explains why the trial cannot determine display
+admission. The monitor's lack of a call alone would be inconclusive.
+
+**Candidate cause.** Readiness 0.1.0 initializes SDL at line 78 and attempts
+named LS2 registration at line 88. The saved SDL library (`d3358bab5342`)
+contains application-manager registration URIs at offsets `0x8bd50`
+and `0x8bda0`. These strings do not identify who held the bus name.
+The [earlier adapter](../../native/phase2-hdmi-dispatch/adapter.h)
+registers before SDL at lines 71 and 81.
+
+**Verified offline, 2026-12-19.** [Readiness 0.1.1](../build.md#sub0-readiness-011)
+registered once, verified its own name and attached to GLib before
+starting SDL. The handle stayed registered through SDL shutdown
+(0.1.1 source lines 203–205). The readiness branch requested only
+`videooutput/getStatus` with `subscribe:false` (0.1.1 line 230).
+In `build/phase-2/hdmi-sub0-0.1.1/startup-check.json` (`ffef44df60af`),
+all 20 modeled cases returned the expected codes for the packaged ARM
+binary (`c5ff9f4e84c3`). Registration failure returned 11 before SDL.
+Startup failures sent no query. The successful path sent one. Rejection,
+timeout and invalid data produced distinct results.
+
+**Verified on the C1, 2026-12-19.** [The 0.1.1 launch](../device-tests/c1-journal.md#sub0-readiness-011-launch)
+still logged a duplicate name 51.939 ms after exec. SAM's raw wait status
+14 means SIGALRM, consistent with the 28-second alarm (0.1.1 line 214)
+and 28.034 s to close. There was no normal exit code. The monitor only
+covered the first part of the run. The duplicate message alone cannot
+identify which registration failed. Status admission and the exact
+blocking call remain unknown. Unicorn simulated external calls and replies
+and did not exercise the C1's callback timing.
+
+**Candidate cause with a C1 comparison.** The 0.1.1 reader attached its GLib
+context but only iterated it in `wait` and `exchange` (lines 131 and 148).
+Neither runs inside SDL initialization or shutdown. The [working adapter](../../native/phase2-hdmi-dispatch/adapter.h#L77)
+starts a [context dispatcher](../../native/phase2-context-dispatch/dispatcher.h#L13)
+before SDL and joins it after SDL quits (lines 141–146). In the
+[earlier C1 comparison](../device-tests/c1-journal.md#first-picture-development-summary),
+0.1.10 measured 20,027 ms in SDL initialization and its trace ended on
+entry to quit. With dispatch running, 0.1.11 measured 68 ms in startup
+and 13 ms in shutdown. These were different builds of the older native
+app. They justify testing continuous dispatch in the reader, without
+claiming that it explains the duplicate name or guarantees display access.
+
+**Verified offline, 2026-12-19.** [Readiness 0.1.2](../build.md#sub0-readiness-012)
+starts the same dispatcher [before SDL](../../native/phase2-hdmi-sub0/main.cpp#L161)
+and [joins it after SDL quits](../../native/phase2-hdmi-sub0/main.cpp#L352).
+The worker owns the GLib context, LS2 send, reply and cancellation.
+It publishes a copied reply to the main thread. The one-second reply
+deadline allows up to 100 ms more for worker completion. A failed join
+exits before unregister. The reader has one request slot and [only calls
+getStatus](../../native/phase2-hdmi-sub0/main.cpp#L388). The 28-second
+process alarm remains in place.
+
+The [host test](../../tests/host/hdmi_sub0_startup_test.cpp) forced
+simulated SDL startup and shutdown to wait on real GLib callbacks.
+Both returned. SIGALRM in separate child processes left `sdl-init`,
+`getStatus` and `sdl-quit` as the respective last markers. A blocked
+worker produced code 74 at `join`. These results apply to the host.
+
+**Verified on OLED55C14LB, 03.53.45 reference firmware, 2026-12-19.**
+The [0.1.2 trial](../device-tests/c1-journal.md#sub0-readiness-012-launch)
+returned identical complete traces through both temporary paths after
+exit. With continuous dispatch the interval from `sdl-init` to `window`
+was 56 ms and from `sdl-quit` to `join` was 12 ms. One matched successful
+status exchange agreed with the reader's result 0. SAM recorded normal
+exit 0. A duplicate-name message still appeared. It cannot alone diagnose
+registration failure or a stall. This run supports keeping the dispatcher
+and leaves the precise cause of the earlier timeout unresolved.
+
+### SUB0 client compatibility
+
+**Verified against saved OLED55C14LB 03.53.45 providers, 2026-12-17.**
+The [TV read](../device-tests/c1-journal.md#hdmi-1-sub0-compatibility)
+supplied the missing C wrapper. The unchanged ARM32 picture executable
+(`788242ec8108`) passed the direct ABI check for 82 imports and 11
+dependencies, including all seven C client functions. The wrapper's own
+46 required imports resolved across seven direct dependencies. Its C++
+provider matched `hdmi-resource-client-evidence-20261116-001/resource-client.elf`
+(`5f731199a4af`). These checks cover symbols and version bindings.
+Loader execution, full transitive dependencies and runtime replies remain
+unverified.
+
+In the TV wrapper, create branches on a null ID at `0x2612–0x2614`.
+The ID getter returns client storage at `0x1f7c–0x1f80`. TryAcquire
+calls the C++ client at `0x2488`, then malloc and strcpy at `0x249c`
+and `0x24aa`. This supports the adapter's buffer handling. The
+[client replay](#native-sub-scaler-reservation) verified the returned
+grant schema offline.
+
+**Window route corrected.** The original picture binary (`788242ec8108`)
+used `/setDisplayWindow`. Saved `videooutput.elf` registers
+`/display` and `setDisplayWindow` together in `VideoService::init` at
+`0x6aa3c` and `0x6aa52`. The saved AV bridge agrees at
+`hdmi-av-output-bridge-offline-20261117-001/raw/bridge-constants.json`
+line 153 (`a6338d7ad837`). The other six display methods use the root
+category at `0x6a5ee–0x6a894`. The replay below dispatched by handler
+address. It verified the effect of supplying the fields inside the
+handler and could not catch an incorrect URI. The corrected
+[session](../../native/phase2-hdmi-sub0/session.cpp#L233) supplies
+`display/setDisplayWindow`. The [host case](../../tests/host/hdmi_sub0_test.cpp#L151-L154)
+checks the complete `luna://com.webos.service.videooutput/display/setDisplayWindow`
+using the same [URI builder](../../native/phase2-hdmi-sub0/session.h)
+as the [adapter](../../native/phase2-hdmi-sub0/main.cpp). The corrected
+[ARM picture binary](../build.md#hdmi-1-on-sub0) passed its direct ABI
+check and remains local.
+
+**Access is split by service.** The [installation comparison](../device-tests/c1-journal.md#hdmi-1-sub0-readiness-installation)
+established display group coverage for the installed app ID, including
+the corrected path. It found no group overlap for direct media registration,
+tryAcquire, release or unregister. That comparison did not cover the
+[separate library client](#native-sub-scaler-reservation).
+[The reader](#sub0-readiness-startup)
+verified only the status read. A disconnected sink can be reported
+without demonstrating an available scaler, a grant or write permission.
+See the [device gate](../device-tests/current-plan.md#hdmi-1-alone-on-sub0).
+
+### Native SUB scaler reservation
+
+**Verified offline, OLED55C14LB 03.53.45, 2026-12-19.** The picture lab's
+request can obtain three units from the saved allocator if messages get
+through. [C1 permission metadata](../device-tests/c1-journal.md#sub0-resource-client-permissions)
+covers the library's name and methods. **Runtime admission is unknown.**
+The 0.1.2 reader omitted this code. Registration 0.1.3 omits acquisition.
+
+**Which caller?** The [lab adapter](../../native/phase2-hdmi-sub0/main.cpp#L255-L299)
+and ARM lab `7b2eef31f766` (SHA-256 prefix, calls at `0x12ffc`,
+`0x13024`, `0x1304c`, `0x130c0`) create with a null ID, register
+`media`, read the connection ID and call TryAcquire.
+
+1. In C1 `c.elf` (`2eda533b0a2f`), ResourceManagerClientCreate at
+   `0x2840` takes the null branch at `0x2612–0x2614` to `0x278a` and
+   the default constructor at `0x2794`. CreateWithBusType is separate
+   at `0x2a98`. In `resource-client.elf` (`5f731199a4af`) the default
+   constructor passes 0 at `0x7f44–0x7f5a`. This matches the
+   [parent path](#can-the-wrapper-register-like-the-working-secondary-player).
+   The AV presentation client passes 3.
+2. Init generates a suffix beginning with an underscore and builds
+   `com.webos.rm.client._…` at `0x79c6–0x7ab4`. It builds its own loop
+   and connector at `0x7ab8–0x7ae2`. The destination is
+   `com.webos.media` (`0x7f02–0x7f40`, `0x7be6–0x7bf4`).
+   `ums-connector.elf` (`1ca5aa376e8d`, `0x43be–0x43c4`) forwards 0.
+   `ums-connector-impl.elf` (`ade285c32b1e`, `0xbafc–0xbb48`) passes
+   that generated name and public=false to LSRegisterPubPriv. The private
+   handle at +0x3c feeds LSCallOneReply and LSCall (`0x8920–0x892e`,
+   `0xaa28–0xaa36`, `0xd126–0xd14a`). This is distinct from the app's
+   display handle.
+3. C registration (`0x20c8`) emitted `registerPipeline` with
+   `type="media"`, empty appId and reserved=false. After the reply the
+   C++ client also sent **subscribe** with the returned ID as mediaId
+   (`0x901c`, `0x8b9c`). TryAcquire (`0x2440` → C++ `0xa75c`,
+   send at `0x9dae`) used the same ID as connectionId and a string
+   containing `[{"resource":"SUB_SCALER","qty":3}]`. The server sent
+   `acquireComplete` to the registered sender. The client callback at
+   `0x10580` woke the waiter and the C copy matched the completion JSON.
+
+**Replay boundary.** The constructor and connector paths above are static
+ARM findings. The guest began with constructed client state. We linked
+the saved C and C++ functions, captured outbound requests and supplied
+their fields to `media-server.elf` (`1f3a45553139`, register `0x54f64`,
+try `0x576c0`, release `0x584a8`, unregister `0x55dfc`) and
+`libresource_mgr.so.1.0.0` (`241500b9b1ad`). We delivered registration
+and acquisition replies to the saved callbacks. Transport, peer names,
+IDs, scheduling, waits and pool state were modeled. No LS2 authorization,
+actual subscription delivery, HDMI receiver, display or TV was exercised.
+
+| Private case | Result |
+|---|---|
+| `idle`, `main` | C returned true, state true, matching ID and one unit each at SUB indices 2, 1, 0. The optional prior MAIN[0] holder stayed intact. Delivered release and unregister restored the prior records. |
+| `occupied` | One SUB unit held elsewhere. C returned false, state false, index −1. No partial grant or eviction. The [lab parser](../../native/phase2-hdmi-sub0/session.cpp#L170-L186) accepted the two complete grants, rejected this response and rejected mismatched IDs. |
+| `registerLost`, `subscribeLost` | A false registration send still reached a 30 s wait (`0x8fd0–0x8fe6`), longer than the lab's [28 s alarm](../../native/phase2-hdmi-sub0/main.cpp#L414). A false subscribe return still left registration true. |
+| `denied`, `missing` | With a modeled false TryAcquire send, the client reached an untimed condition wait at `0x9e38`. With delivery but no completion, the server already held all three units for the waiting client. These cases stop at the wait. No real permission denial was simulated by LS2. |
+| `releaseLost`, `unregisterLost` | Separately returning false from each send still yielded C success. Before unregister, a missed release left all units held. After delivered release, a missed unregister left an empty registration. Process death was outside the replay. |
+
+**Permission evidence.** The [0.1.0 comparison](../device-tests/c1-journal.md#hdmi-1-sub0-readiness-installation)
+(`c1-sub0-install-20261217-001/after.cjs:69–88`, `after.json` `58a39a20c605`)
+checked the main app ID. The 0/4 finding cannot decide the generated
+name's access. An older C1 app's `hdmi-installed-context-20261114-001/prv-role.json`
+(`af139d307f03`, lines 5, 14–16) lists `com.webos.rm.client.*` and allows
+both directions with `com.webos.media`. That role belongs to **hdmiwindow**.
+The C1 `admission-permission-20261112/compat.api.json` (`8d648277fa2f`,
+lines 899–900, 942, 948, 951, 1045–1047, 4575) lists the media methods
+and reverse callbacks under private, with subscribe also public.
+Pinned OSE [client policy](https://github.com/webosose/umediaserver/blob/af89f8ac3355027a90d7b299a78fb6fab9b6ffca/files/sysbus/com.webos.rm.client.perm.json#L2-L4)
+and [API policy](https://github.com/webosose/umediaserver/blob/af89f8ac3355027a90d7b299a78fb6fab9b6ffca/files/sysbus/com.webos.media.api.json#L2-L33)
+share the media group. The retail C1 uses a different intersection here.
+
+**Verified metadata for hdmisub 0.1.2.** The [read-only C1 check](../device-tests/c1-journal.md#sub0-resource-client-permissions)
+matched the executable and its generated private role (`private-role.json`
+lines 3–5, 14–16). The role allows the RM wildcard and both peer directions.
+The broad wildcard lookup alone misses the callback rules. The actual
+constructor prefixes the suffix with an underscore. Both the `_*` pattern
+and a concrete example returned the same rules. In the saved replies
+(`media.json`, `callbackPattern.json`, `example.json`, line 1), compare
+each exact `api` entry with the other party's `client` set, ignoring
+generic `/*` rules and duplicate groups.
+
+| Sender → recipient | Exact paths | API groups | Shared group |
+|---|---|---|---|
+| Library → media | `/registerPipeline`, `/tryAcquire`, `/release`, `/unregisterPipeline` | media, private | private |
+| Library → media | `/subscribe` | media, public, private | private |
+| Media → library | `/acquireComplete`, `/policyAction` | tv, private | private |
+
+**Candidate under existing permissions.** No additional grant is indicated
+by this comparison. The earlier direct app-ID result still stands. The
+metadata cannot establish successful name registration, message delivery,
+a grant or cleanup. The later [identity check](#can-the-app-create-its-own-resource-client)
+examines a direct implementation of the same client contract.
+
+**Unsafe to test on TV.** The [controller](../../native/phase2-hdmi-sub0/session.cpp#L189-L222)
+can wait inside synchronous calls and trusts local cleanup booleans.
+Bound the waits and verify actual release and removal independently.
+A grant alone says nothing about an advancing HDMI source.
+
+**Reproduce offline.** Private folder `build/phase-2/c1-sub0-resource-20261219-001/`.
+Run `python -B trial.py CASE` for each case above without overwriting the
+original receipts. The runner (`7c255944513c`) reuses the saved registration
+fixture (`admit.py`, `3acc5a2933c9`). `python -B verify.py` checks all nine
+receipts and input hashes against `verification.json` (SHA-256
+`2ac6aec8ff315b0507a8dbced58c40257f9eca6c6f794ba5d1028503e0c0f9cf`).
+See `rea-exports.json` for the C entry point and
+`python -B inspectpath.py c:2604:22 r:7f44:22 i:bafc:60` for branch checks.
+[Host parser and ARM verification](../build.md#native-resource-client-replay).
+
+### Client loss before grant delivery
+
+**Verified offline, OLED55C14LB 03.53.45, 2026-12-19.** With the media
+subscription installed, a matching LS2 disconnect reclaimed all three
+SUB units before the client received its completion. A fresh ID immediately
+obtained indices 2, 1 and 0. MAIN retention and the MAIN-free control both
+passed. **Recovery depends on notification.** Registration can succeed
+when subscribe fails. After an initial connected status in that case,
+disconnect left the grant held through the next request.
+
+We extended the [native replay](#native-sub-scaler-reservation) at the
+client watcher and subscription boundaries. The guest stopped the
+requesting client inside its condition wait. The server had already
+emitted a successful `acquireComplete` for the same ID. We withheld it,
+sent no release or unregister, and passed the indicated events to the
+saved code. A second manager registration then made a non-preemptive
+three-unit request through the server.
+
+| Private case | Events and result |
+|---|---|
+| `upDisconnect`, `idleDisconnect` | Subscription recorded, connected status, then matching LS2 peer loss. Subscription cancellation removed the ID and freed all three units, with MAIN held and free respectively. |
+| `downFirst`, `cancelFirst` | Service down and transport disconnect delivered in either order. The first matching callback reclaimed the grant. The second did not unregister it again. |
+| `downNoSub` | False subscribe send, service down as the first status, then disconnect. The service watcher alone reclaimed the grant. |
+| `upNoSub` | False subscribe send, connected status, then matching transport disconnect. No remaining status token or subscription. The ID and units stayed present. A fresh request failed with index −1. |
+| `noNotice`, `upOnly`, `wrongSender` | No event, connected only, or an unrelated transport peer disappearing. Original grant retained and new request rejected. |
+
+For every recovery, the old manager lookup failed, SUB availability
+changed from mask 0 to 7, and the fresh grant returned it to 0.
+The queue was empty at each checkpoint. All eight occupied-MAIN cases
+kept the same MAIN owner, record, list node and index 0. Write hooks
+saw no writes to the MAIN availability mask or watched allocation fields
+during loss and reallocation. No policy request was observed. This checks
+allocator state for a synthetic MAIN client. It cannot verify HDMI 4 motion.
+
+**Why the order matters.** Addresses below are relative to the saved
+ARM providers, with SHA-256 prefixes.
+
+1. `media-server.elf` (`1f3a45553139`) binds the connection ID into a
+   watcher before the registration reply (`0x55888–0x558c2`).
+   `ums-connector-impl.elf` (`ade285c32b1e`) indexes the callback by
+   unique sender and associates it with the service name at
+   `0x91ce–0x9406`. The registered status function at `0x8c7c` invokes
+   the watcher for disconnected at `0x8d20`. Connected skips that call.
+   Both paths cancel the matched status watch at `0x8d30`. A later
+   service-down event cannot be assumed after connected.
+2. The server binds `subscribe` at `0x24e18–0x24e42` through
+   `0x68120` to `stateChangeCommand` at `0x3110c`. Its call at
+   `0x3132c` reaches LSSubscriptionAdd through connector `0xadec`.
+   The successful fixture emitted `{"subscription":true}` and a separate
+   success response matching the requested mediaId. These are server
+   observations. The C registration return alone cannot confirm them.
+3. Connector `0x856a` installs the cancellation function. Saved
+   `libluna-service2.so.3` (`e731f7ab993d`) stores it at `0x16248`,
+   adds the subscription at `0x1638c` and processes transport loss via
+   `_LSDisconnectHandler` at `0xfb74`. Catalogue removal at `0x15d7c`
+   looks up the unique sender, then calls the cancellation function at
+   `0x15978`. Connector `0x8ef4–0x8f4c` invokes and erases the matching
+   watcher. This path still works after connected consumed the status watch.
+4. Either notification reaches the saved server closure at
+   `0x20394 → 0x20244`. It calls manager unregister at `0x2026e` and
+   app-life removal at `0x2027a`. In `libresource_mgr.so.1.0.0`
+   (`241500b9b1ad`) we observed unregister `0x1c86c`, reset `0x1c290`
+   and pool release `0x12680` once before the replacement request.
+   The pinned OSE [server](https://github.com/webosose/umediaserver/blob/af89f8ac3355027a90d7b299a78fb6fab9b6ffca/src/server/uMediaserver.cpp#L1568-L1571)
+   and [connector](https://github.com/webosose/umediaserver/blob/af89f8ac3355027a90d7b299a78fb6fab9b6ffca/src/ums_connector/UMSConnector_impl.cpp#L711-L744)
+   explain the cancellation design. The extra status watch was traced
+   in the C1 binary.
+
+**Limits and decision.** The guest modeled transport identities, notification
+order, message accessors, GLib containers, locks, logging, call maps,
+routing, constructor state, pool setup and waits. It supplied service
+status at the captured callback and transport loss at the LS2 handler.
+It executed the server, connector, LS2 subscription and allocator paths
+with those inputs. Actual process death, bus delivery, timing and other
+possible cleanup after the snapshots remain unknown. No TV access,
+display connection, firmware change or playback. Do not rely on killing
+a client to release SUB. [Require evidence of a matching subscription
+before acquisition](../device-tests/current-plan.md#hdmi-1-alone-on-sub0).
+Connected-display teardown remains separate.
+
+**Reproduce offline.** Private folder `build/phase-2/c1-sub0-loss-20261219-001/`.
+Run `python -B recover.py CASE` with a case above. The runner
+(`6e9c063d4b93`) uses the pinned `trial.py` in memory and leaves the
+original inputs untouched. `python -B verify.py` checks the saved nine
+cases, prior evidence and rebuilt binaries against `verified.json` (SHA-256
+`86bad750a3a89029c4c4f86dad809421f4bf1f6963a719bcbb91196344674491`).
+See `server-summary.json` for the REA server identity and
+`python -B inspectpath.py i:8cf8:40 ls:1596c:10 m:20264:28` for the
+two dispatch sites and removal calls.
+
+### Subscription confirmation before acquisition
+
+**Implemented and tested offline, 2026-12-19, OLED55C14LB 03.53.45
+reference providers.** The [controller](../../native/phase2-hdmi-sub0/session.cpp#L189-L205)
+gates its only acquisition on the current registration. A failed check
+calls finish once, skips acquisition and display changes and returns
+`SubscriptionUnconfirmed`. The [lab returns 76](../../native/phase2-hdmi-sub0/main.cpp#L378)
+through normal teardown. An unregister attempt alone cannot establish
+removal.
+
+**What the adapter can observe.** The [SDK C interface](https://github.com/webosose/umediaserver/blob/af89f8ac3355027a90d7b299a78fb6fab9b6ffca/include/public/ResourceManagerClient_c.h#L34-L59)
+offers the ID getter and a policy handler. The C1 wrapper export inventory
+(`c1-sub0-resource-20261219-001/rea-exports.json`) exposes no subscription
+receipt. The C++ provider calls subscribe at `0x8b9c` and processes replies
+internally at `0x11ae0`. The earlier false-send control still returned
+successful registration. A second handle's subscription cannot protect
+the original sender's [disconnect path](#client-loss-before-grant-delivery).
+
+**Candidate observer.** The [unpackaged adapter](../../native/phase2-hdmi-sub0/main.cpp#L255-L283)
+keeps the existing library-generated name and handle. Its [monitor](../../native/phase2-hdmi-sub0/subscription-monitor.h)
+uses a fresh private pipe and fixed `/usr/bin/ls-monitor --filter=com.webos.media --json`
+under the app credentials. It rejects root, sets no-new-privileges, discards
+pre-registration input, and stops and reaps its child before acquisition.
+The observation window is two seconds, with a three-second child alarm.
+The filter may include other media traffic. The app keeps the bounded
+trace in memory only, with no external input or raw logging. It rejects
+over 64 KiB, over 64 rows, incomplete lines and malformed evidence.
+The [earlier monitor](../device-tests/c1-journal.md#sub0-readiness-012-launch)
+ran from the development connection. The [in-app check](#registration-only-client)
+stopped before resource creation. Visibility, buffering and actual C1
+envelope shape remain **unknown**.
+
+The [matcher](../../native/phase2-hdmi-sub0/session.cpp#L91-L165) requires
+a media registration call from the generated client, its returned
+connection ID matching the C getter, then a different request token for
+subscribe with that media ID. Both replies must match the subscribe token
+and reverse the same unique endpoints. Require `subscription:true` first,
+then `returnValue:true`, `errorCode:0`, `errorText:"No Error"` and the
+same media ID. A single TX/RX pair can represent one message. Conflicts,
+repeated directions and duplicate keys in the expected flat messages fail.
+The check establishes evidence at that point only. It cannot guarantee
+future delivery or that the subscription remains active.
+
+| Saved case | Observed requests after registration |
+|---|---|
+| `good` | One TryAcquire, SUB indices 2, 1, 0, release and unregister. |
+| `missing`, `sendFailed`, `partial`, `negative`, `error` | Zero acquisition calls. Unregister requested once. |
+| `wrongID`, `priorToken`, `wrongSender`, `beforeRegistration`, `otherApp` | Zero acquisition calls. Unregister requested once. |
+
+**Replay boundary.** We combined saved request and reply bodies with
+synthetic LS2 envelopes. The compiled host controller's decision drove
+the saved ARM C client and server replay. The guest delivered unregister,
+verified the old ID absent, all three SUB units free, MAIN held by the
+prior client and an empty queue in all eleven cases. The negative cases
+vary what the observer sees, except `sendFailed` which also models a
+failed subscription send. We modeled transport, timing, routes and
+watcher removal. The monitor pipe used a local stand-in. No real bus
+monitor, TV, display or HDMI was used. [Build and receipts](../build.md#sub0-subscription-confirmation).
+
+**Still unsafe to run the picture lab.** The observation deadline rejects
+late evidence after the synchronous call returns. It cannot interrupt a
+blocked C call. The outer alarm cannot confirm cleanup. [Qualify observation
+and bounded exit without acquisition](../device-tests/current-plan.md#hdmi-1-alone-on-sub0)
+before attempting a live grant.
+
+### Registration-only client
+
+**Historical observer build.** See [direct registration](#direct-registration-package)
+for the current implementation.
+
+**Verified offline, 2026-12-19, OLED55C14LB 03.53.45 reference firmware.**
+[Registration 0.1.3](../build.md#sub0-registration-013) uses the same
+app ID, C library, generated client name convention, subscription matcher
+and private observer as the picture experiment. The registration target
+excludes the display request code,
+exported window, acquisition and release. Its five resource imports are
+Create, RegisterPipeline, GetConnectionID, UnregisterPipeline and Destroy.
+
+**Why keep observing through cleanup?** The [lost-send case](#native-sub-scaler-reservation)
+returned local success without removing the registration. In the retained
+`c1-sub0-confirm-20261219-002/linked.py missing` replay, the C wrapper at
+`0x1f74` sent `unregisterPipeline` with `connectionId`. The saved server
+handler at `0x55dfc` returned the matching `mediaId`, `returnValue:true`,
+`errorCode:0` and `errorText:"No Error"`. The record was absent afterwards.
+This replay modeled delivery and used no acquisition. The
+[matcher](../../native/phase2-hdmi-sub0/session.cpp#L91-L165) requires the
+original subscription evidence before unregister, then a distinct request
+token and this successful reply across the reversed unique endpoints.
+It rejects a stale ID, wrong token, rejection, missing or duplicate message.
+When subscription evidence is incomplete, local cleanup still runs for a
+registered handle. The probe cannot certify removal in that case.
+
+**[Bounds and outcomes](../../native/phase2-hdmi-sub0/main.cpp#L301-L338).**
+After focus and fresh OK, observation runs for up to two seconds plus
+450 ms for cleanup evidence. The monitor has a three-second alarm. The
+app starts with a 22-second alarm, limits progression to 12 seconds and
+arms four seconds over the whole client operation including destruction.
+It then arms four seconds for result and local teardown. Cancellation
+is checked between synchronous calls. An alarm can interrupt cleanup.
+The [exclusive file](../../native/phase2-hdmi-sub0/progress.h) holds at most
+2 KiB of elapsed times, stage names and numeric codes. No raw messages or
+client IDs are recorded by the probe.
+
+| Simulated lifecycle | Expected and observed |
+|---|---|
+| Matched subscription, removal and local cleanup | 0 |
+| Back or no OK | 26, no resource registration |
+| Observer denied before creation | 77, no client. This code also covers failed creation. |
+| Registration refused | 78, destroy only |
+| Silent observer after registration | 76, attempted unregister and destroy |
+| Lost removal reply despite local success, or failed destroy | 79, cleanup unconfirmed |
+| Registration stuck inside the SDK stub | SIGALRM, last stage `rm-register`, no success claim |
+
+**[Verified on C1, one launch](../device-tests/c1-journal.md#sub0-registration-013-launch).**
+The loader reached the UI and OK triggered the observer. The 104 ms
+from `observer` to result 77, with no `rm-create`, places the stop before
+[ResourceManagerClientCreate](../../native/phase2-hdmi-sub0/main.cpp#L255-L267).
+The earlier `register` and final `unregister` refer to the app's own LS2
+handle. The zero resource flags describe skipped operations. There was
+no media-service rejection, grant or outstanding resource client from
+this attempt.
+
+**Candidate explanation.** The timing fits the initial 100 ms wait and
+an unsuccessful [first pipe read](../../native/phase2-hdmi-sub0/subscription-monitor.h#L40-L50).
+The probe did not retain the child exit status, startup error or read
+failure category. It cannot distinguish an unavailable executable,
+permission failure, early child exit or another observer setup error.
+The two-second subscription window never ran to expiry. A longer wait
+has no supporting evidence. Runtime registration, subscription replies
+and removal remain unknown. [C++ callback results](#can-the-native-client-confirm-its-own-subscription).
+
+### Can the native client confirm its own subscription?
+
+**No supported confirmation path found in the SDK or saved C1 client.**
+Offline, OLED55C14LB firmware 03.53.45, 2026-12-19. Registration succeeded
+and the ID stayed available even when the subscribe send failed. With both
+replies delivered the application saw exactly the same result. Neither
+the public policy handler nor the extra status notifications exposed a
+subscription receipt. Keep the acquisition guard closed.
+
+**Public interface.** In the installed SDK's `ResourceManagerClient.h`
+(SHA-256 prefix `4112d1c30c17`, lines 57–90, 151–166), the getter returns
+the connection ID and the handler is for policy actions. The subscription
+callback is private and nonvirtual. Compare the pinned OSE
+[public declarations](https://github.com/webosose/umediaserver/blob/af89f8ac3355027a90d7b299a78fb6fab9b6ffca/include/public/ResourceManagerClient.h#L57-L90)
+and [private response handlers](https://github.com/webosose/umediaserver/blob/af89f8ac3355027a90d7b299a78fb6fab9b6ffca/include/public/ResourceManagerClient.h#L151-L166).
+The [OSE handler](https://github.com/webosose/umediaserver/blob/af89f8ac3355027a90d7b299a78fb6fab9b6ffca/src/resource_manager/ResourceManagerClient.cpp#L159-L183)
+simply returns true. The retail implementation parses messages.
+
+**Retail ARM path.** In `resource-client.elf` (`5f731199a4af`), registration
+calls subscribe at `0x901c`. The send at `0x8b9c` installs the client's
+own callback at `0x14274`, then overwrites the send result at `0x8ba0`.
+The replay captured that callback at the send and delivered each message
+through it to `subscribeResponse` at `0x11ae0`. The first two key checks
+at `0x11be0` and `0x11fd6` look for **subscribed** and **returnValue**.
+The [saved server](#client-loss-before-grant-delivery) first sends
+`{"subscription":true}`. That different key takes the state parser
+at `0x12024` → `getStateData` at `0x11698`. This helper parses the message
+supplied to it. It is not a public query for subscription state.
+The second reply contains `returnValue`, so the handler reads the absent
+`subscribed` at `0x11c00–0x11c18` and exits that branch. No app callback
+reports the ID or success. The callback's own return goes to the connector.
+Its effect on subsequent real bus delivery is unknown.
+
+| Offline messages supplied after registration | Internal callback returns | App or resource status callbacks |
+|---|---|---|
+| Both server replies | 1, 0 | 0 |
+| First alone, second alone | 1 or 0 respectively | 0 |
+| No replies, or subscribe send failed | No callback entry | 0 |
+| First plus synthetic rejection, or first plus wrong media ID | 1, 0 in each case | 0 |
+| Synthetic `subscribed:true` with `returnValue:true` | 1 | 0 |
+| Separate `updateStatus` and `updateResourcesStatus` controls | 1 each | One each at `0x12166` and `0x12214` respectively |
+
+Across all ten cases, no additional waiter woke or resource request was
+sent before cleanup. The guest retained the prior MAIN allocation and all
+three SUB units stayed free. Delivered unregister removed the empty
+registration. The fixture modeled construction, event recipients, transport,
+scheduling, logging, service watches and pool setup. It used the real saved
+handler and controlled delivery, without running a monitor. This does not
+establish which replies a live connector forwards or prove removal after
+a lost unregister. [Replay, source objects and hashes](../build.md#native-client-subscription-replay).
+
+**ABI limits.** REA examined 263 dynamic entries and found 121 exports,
+also checked against the ELF table. The SDK object needs
+`registerPipeline(string)`, while the C1 exports
+`registerPipeline(string, const string&, bool)` at `0x8d1c`. The probe's
+`unregisterPipeline()` matched. The lower-level SDK `UMSConnector` object
+matched five of seven referenced C++ symbols against `ums-connector.elf`
+(`1ca5aa376e8d`). Its constructor with an extra app ID and its unsubscribe
+symbol were missing. Switching headers or calling private methods would
+leave confirmation and compatibility unresolved.
+
+**Alternative tested offline.** Use a single resource client at the LS2 boundary.
+The pinned [connector calls](https://github.com/webosose/umediaserver/blob/af89f8ac3355027a90d7b299a78fb6fab9b6ffca/src/ums_connector/UMSConnector_impl.cpp#L370-L462)
+use one reply for commands and multiple replies for subscriptions. Nine
+LS2 names referenced by an SDK object matched the saved C1 exports. This
+is symbol evidence only. The [0.1.2 role comparison](#native-sub-scaler-reservation)
+covered the library's generated client. It cannot grant direct media
+access to the main app ID or establish admission for a replacement.
+
+### Direct LS2 subscription and removal
+
+**Verified in the ARM replay, OLED55C14LB 03.53.45 reference firmware,
+2026-12-19.** One simulated client handle received one registration reply,
+two subscription replies and one separate removal reply through the
+saved C1 LS2 dispatcher. The server's registration record disappeared.
+No observer, C++ resource wrapper, second resource client, acquisition
+or TV connection was involved. This tests the callback path after
+admission. The [installed 0.1.3 app](../device-tests/c1-journal.md#sub0-registration-013-launch)
+does not contain this experiment.
+
+**Message path.** The [ARM fixture](../build.md#direct-ls2-callback-replay)
+used one SDK-compiled callback, a separate request context and token
+for each operation, and one 500 ms simulated deadline per request.
+The media handlers in `media-server.elf` (`1f3a45553139`) ran at
+`0x54f64`, `0x3110c` and `0x55dfc`. The client used only the ID from the
+first reply. It checked the handle, response token, media service name
+and same unique sender, then required the following sequence.
+
+| Request | LS2 call | Evidence in the successful case |
+|---|---|---|
+| `registerPipeline` | `LSCallOneReply` | Current `connectionId` and a matching new server record |
+| `subscribe` | `LSCall` | [Subscription added](#client-loss-before-grant-delivery), then `subscription:true` followed by `returnValue:true`, zero error code, `No Error` and matching `mediaId` on the same token |
+| `unregisterPipeline` | `LSCallOneReply` | Successful media reply with the same ID on the removal token. Independent lookup found the record absent. |
+| End subscription | `LSCallCancel` | Explicit cancellation after the removal reply. The client call map was empty and a further reply produced no callback. |
+
+**Why two callbacks reach the application.** In `libluna-service2.so.3`
+(`e731f7ab993d`), `LSCall` at `0xfe3c` and `LSCallOneReply` at `0xfe5c`
+pass different flags to `0xda2c`. The ordinary method path creates the
+call at `0xde62` and stores that flag at `0xe432`. For delivered replies,
+`_LSHandleReply` at `0x104d0` finds the token through `0xfc18`, translates
+the reply at `0xefb0` and parses the payload at `0x13804`. At `0x105ca`
+the single-reply flag selects automatic cancellation at `0x10790` before
+callback dispatch at `0x105f2`. Changing only subscribe to the single-reply
+call gave callback counts **1, 1, 1** instead of **1, 2, 1** despite
+delivering exactly the same server replies. The first acknowledgment
+alone never passed the check.
+
+**Failure controls.** Exactly one of 29 cases confirmed the full exchange.
+The other 28 stopped short of success. All ended with zero local calls
+pending. MAIN began and ended free and all three SUB units stayed free.
+
+| Variation | Observed boundary |
+|---|---|
+| Registration send failed or its reply was lost | No usable ID, so no subscription or unregister. Only the lost reply left a server registration at the snapshot. |
+| Subscription send failed, incomplete, duplicate, reordered, malformed, rejected, late or mismatched responses | No valid subscription confirmation. The known registration could still be removed. Starting removal did not extend the earlier deadline. |
+| Unregister send failed or the request was withheld | The registration was still present even with an empty client call map. |
+| Removal processed, reply withheld, changed, late or misdirected | Record absent in the guest, removal unconfirmed by the app. A reply on the still-live subscription token reached that callback a third time and left the removal callback count at zero. |
+| Early cancellation or failed cancellation transport | Early cancellation suppressed both subscription replies. A simulated cancel transport failure yielded false and removed the local call even after both server operations succeeded. |
+
+**Limits.** The fixture supplied an already-created synthetic handle with
+no TV identity. It modeled URI parsing, transport and sender metadata,
+GLib storage, locks, scheduling, message lifetimes, JSON decoding, request
+serialization and service watchers. It executed the saved LS2 call,
+dispatch, message access and cancel paths and the compiled ARM callback.
+The server snapshot does not test remote delivery of cancellation,
+later disconnect recovery or the lifetime of every watcher. The deadline
+is a logical check, not a measured bound on real blocking calls. No
+permission, physical picture or cleanup after a grant has been verified.
+[Next decision](../device-tests/current-plan.md#hdmi-1-alone-on-sub0).
+
+### Can the app create its own resource client?
+
+**Candidate under the existing role, OLED55C14LB 03.53.45, 2026-12-19.**
+The saved role explicitly assigns the resource-client name pattern to
+the SUB0 executable. The examined checks use the process role, requested
+name and executable. None requires the call to originate in the C++
+wrapper. This supports implementing **one fresh resource client** in
+that same app. Keep the existing public [display handle](../../native/phase2-hdmi-sub0/main.cpp#L152)
+separate. Never borrow a running client's name, reuse a sample, add a
+second resource client or change policy.
+
+**Verified client convention.** The pinned OSE [constructor](https://github.com/webosose/umediaserver/blob/af89f8ac3355027a90d7b299a78fb6fab9b6ffca/src/resource_manager/ResourceManagerClient.cpp#L114-L138)
+creates a per-instance name, private connector and two callback handlers.
+The [generator](https://github.com/webosose/umediaserver/blob/af89f8ac3355027a90d7b299a78fb6fab9b6ffca/src/utils/GenerateUniqueID.h#L45-L65)
+uses an underscore followed by alphanumerics ([15 characters total](https://github.com/webosose/umediaserver/blob/af89f8ac3355027a90d7b299a78fb6fab9b6ffca/include/public/Logger.h#L55)).
+An [OSE test role](https://github.com/webosose/umediaserver/blob/af89f8ac3355027a90d7b299a78fb6fab9b6ffca/files/sysbus/com.webos.rm.client.test.role.json.in#L1-L10)
+also assigns that family to a regular executable. The [retail constructor
+and connector](#native-sub-scaler-reservation) establish the C1 prefix and
+private LS2 call. Only the C1 app's own role supplies evidence of permission.
+
+**Verified by static inspection.** Addresses below refer to the saved
+[binaries and checks](../build.md#direct-client-identity-check).
+
+1. C1 LS2 `e731f7ab993d` at `0xb88c–0xb89c` passes the service name,
+   a null application-ID argument and the bus flag into `_LSRegisterCommon`.
+   The local lookup uses the name (`0xb360–0xb390`). A new name takes the
+   transport initialization and connect path (`0xb4b8–0xb4bc`,
+   `0xb7de–0xb7e2`, `0xb56a–0xb5c4`). Connect requests a name at
+   `0x20720` and includes a blocking receive at `0x20746`. Callback
+   deadlines alone cannot bound startup.
+2. In `ls-hubd` `fe05e830674f`, the no-application-ID path of
+   `LSHubIsClientAllowedToRequestName` looks up the active role by PID
+   (`0x321b6–0x321be`, `0x3228c–0x3229c`) or resolves the executable on
+   a miss (`0x32378–0x323ea`). An existing role still gets a fresh name
+   check at `0x322fe`. Allowed names use GLib patterns (`0x23d24–0x23d40`,
+   `0x1b8de`). The separate private flag check at `0x3231c` includes
+   wildcard handling (`0x245e4–0x245fa`, `0x2454e–0x24556`).
+3. Active permissions resolve the service name and executable
+   (`0x2b32c–0x2b342`, `0x2b702–0x2b710`). The service lookup includes
+   prefix matching and a separate executable comparison (`0x2a728–0x2a830`,
+   `0x29adc–0x29b04`). The type parser maps `regular` to 1 and
+   `devmode` to 8 (`0x24002–0x24028`). If the active type is the saved
+   regular type, required groups follow `0x2b830–0x2b840`. The filter
+   at `0x2b4c8` is on the type-8 branch (`0x2b428–0x2b460`). A volatile
+   manifest directory alone does not establish the active type.
+
+**Verified against saved files.** The [0.1.2 receipt](../device-tests/c1-journal.md#sub0-resource-client-permissions)
+binds the installed reader to its regular private role. In host GLib,
+two synthetic instance names each matched only `com.webos.rm.client.*`
+in that role and also matched the narrower callback pattern. The display
+name matched only its own entry. An unassigned app suffix matched none.
+The role allows both directions with `com.webos.media`. Exact group
+intersections from the saved concrete and underscore-pattern replies were
+`private` for register, subscribe, unregister and both reverse callbacks.
+The main app's public client file intersects only subscribe among those
+three outbound methods. The resource-client metadata also intersects
+the media cancel API on `luna.internal.public`. This cannot confirm
+delivery of cancellation or removal of a registration.
+
+**Unknown on TV.** The two IPKs matched their respective saved installed
+file hashes. Only title and version differed in `appinfo.json`. Both
+use the same ID, executable path and empty `requiredACG`, but the
+executables differ. No regenerated 0.1.3 role was captured. Host pattern
+tests and disassembly do not exercise live role merging, name admission,
+effective groups, trust checks, callbacks or teardown. No LS2 call,
+acquisition or TV access occurred. [Next step](../device-tests/current-plan.md#hdmi-1-alone-on-sub0).
+
+### Direct registration package
+
+**Verified offline, 2026-12-19, OLED55C14LB 03.53.45 reference firmware.**
+[Registration 0.1.4](../build.md#sub0-registration-014) implements the
+[single-client exchange](#direct-ls2-subscription-and-removal) in the app.
+It preserves the public handle for startup. Only a fresh OK on blue
+allows the [private client](../../native/phase2-hdmi-sub0/ls2.h#L46-L73)
+to generate a new instance name in the [assigned family](#can-the-app-create-its-own-resource-client).
+It checks the returned name and attaches to a separate GLib context
+iterated on the SDL thread. There is one attempt and no inbound API,
+observer or resource wrapper. No resources are requested.
+
+The [callback](../../native/phase2-hdmi-sub0/ls2.h#L74-L125) checks the
+handle, token, deadline, media service name, unique peer and
+[payload](../../native/phase2-hdmi-sub0/session.cpp#L102-L117). Only the
+validated registration reply supplies the ID. Back during registration
+still allows the pending ID reply to arrive for cleanup. A known ID
+triggers one removal attempt even after subscription failure if transport
+remains available. Keep the subscription until the removal attempt
+finishes, then cancel pending calls and close the private handle.
+An extra subscription reply during removal invalidates success.
+
+**Trace criteria.** The private exclusive `registration-0.1.4.log`
+contains only elapsed milliseconds, stages and numbers. Require in order
+`rm-ready 1`, `rm-registered 1`, `rm-replies 2`, `removal 1`,
+`subscription 2`, `rm-cancelled 1`, `rm-closed 1`, `result 0`,
+`exit-intent 0`, then normal SDL shutdown, join, unregister and
+`closed 0`. Verify process exit independently. The final subscription
+status includes any errors seen during removal. A zero reply count does
+not confirm that the server received nothing.
+
+| Trace value | Meaning |
+|---|---|
+| Negative call status | −1 send, −2 token, −3 timeout, −4 invalid envelope, −5 sender, −6 payload, −7 interrupted, −8 extra reply, −9 hub error |
+| Nonzero result | 26 cancelled, 73 trace, 76 subscription, 77 private startup, 78 registration, 79 unresolved removal, cancellation or disconnect |
+| Incomplete exit | 74 failed join, 75 failed handle close. A watchdog termination can leave only the last stage. |
+
+**Bounds and limits.** The [application](../../native/phase2-hdmi-sub0/main.cpp#L290-L300)
+starts with a 22 s alarm, a 12 s progression deadline and five seconds
+for OK. A four-second alarm covers private startup through close. An
+open taking 1 s or more cannot proceed to media registration. Each call
+has a 500 ms reply budget. The second four-second alarm covers result
+display and public teardown. An alarm can interrupt cleanup. Unknown ID,
+lost removal reply or missing close evidence leaves state unresolved.
+The [host tests](../../tests/host/hdmi_sub0_registration_test.cpp) used
+real GLib dispatch and simulated LS2. The earlier saved-server replay
+used a separate callback fixture.
+
+**Verified on the stopped installation.** The [0.1.4 C1 check](../device-tests/c1-journal.md#sub0-registration-014-installation)
+matched the executable to its generated regular role. The private role
+and app client file are byte-identical to the 0.1.2 baseline. The
+manifest points to the same files with version 0.1.4. This verifies
+the app's assigned client pattern and peer permissions. The method
+intersections above still rely on the earlier bus metadata.
+
+**Verified on C1 in the [single 0.1.4 launch](../device-tests/c1-journal.md#sub0-registration-014-launch).**
+The installed app opened its own private handle alongside the public
+one, validated a fresh registration ID and received both subscription
+replies. The distinct unregister reply matched that ID and peer.
+The subscription still had exactly two accepted replies after removal.
+Local cancellation and both handle closes succeeded. The app closed at
+3,056 ms and the timestamped SAM close reported status 0. When combining
+current and rotated logs, check the new events' timestamps and uniqueness
+before interpreting their order. The original runner assumed file order.
+
+**Limits.** The TV test establishes the service's removal confirmation
+and local cleanup. There was no separate server inventory or remote
+cancel acknowledgment. The app neither requested a grant nor received
+an inbound `acquireComplete` call. That reverse call is distinct from
+the replies already demonstrated. Scaler ownership, release and physical
+HDMI presentation remain unknown on TV for this client.
+
 ### HDMI 1 on SUB0 with MAIN free
 
 **Verified offline on saved OLED55C14LB 03.53.45 code, 2026-12-17.**
@@ -1648,8 +2371,8 @@ adapter copies the ID and frees only the returned response.
 uses the SDK C resource client to register a media pipeline and try for
 three SUB units without eviction. No AV proxy wrapper or MAIN switch.
 The [earlier manager replay](#can-multiview-hold-a-secondary-scaler-for-an-hdmi-1-inset)
-supplied the grant format used by the host test. The C wrapper's runtime
-format and availability are unknown. A powered HDMI 1 source may still
+supplied the grant format used by the host test. The [C wrapper is
+present](#sub0-client-compatibility). A powered HDMI 1 source may still
 need explicit receiver setup. A disconnected MAIN sink does not establish
 an unallocated MAIN scaler. On uncertain teardown the controller withholds
 explicit release, but process exit can release resources. Recovery remains
@@ -1750,13 +2473,9 @@ or package change. Host checks passed with `npm.cmd --offline run lint`,
 `npm.cmd --offline run test:controls`, `npm.cmd --offline test` (outside
 the sandbox for the synthetic shell tests) and `git diff --check`.
 
-**Next experiment, offline.** Drive the registered inset's own video
-data and window requests through `VideoService::doSetVideoData`
-(`0x6cce4`) and `doSetDisplayWindow` (`0x708e0`). Require the same
-client to populate both fields, reach a nonempty SUB0 rectangle and
-request unmute with MAIN unchanged. Withhold one update as a control.
-Stop at the first missing caller or rejected field. The independent
-inset still needs live frames, app access and safe cleanup before a trial.
+The [subsequent single-input replay](#hdmi-1-on-sub0-with-main-free)
+reached the callbacks through both handlers. The [compatibility check](#sub0-client-compatibility)
+found a routing error outside that replay.
 
 ### Where does the separate receiver get its index?
 
