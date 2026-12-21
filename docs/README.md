@@ -1,7 +1,9 @@
 # Documentation index
 
-Start with [Status](../STATUS.md) for the C1 results, parked routes and
-reopening conditions. The [roadmap](../ROADMAP.md) defines the milestones.
+Start with [Status](../STATUS.md) for verified results, installed versions
+and the single next step. Use the [current procedure](device-tests/current-plan.md)
+for its pass and stop conditions. The [roadmap](../ROADMAP.md#phase-2-route-to-two-pictures)
+keeps optional controls separate from the physical HDMI milestones.
 Before preparing an experiment, read the [device plan](device-tests/current-plan.md),
 [contributor rules](../AGENTS.md), [safety rules](safety.md),
 [scope decision](decisions/0003-close-idle-work-resume-hdmi.md) and
@@ -18,7 +20,7 @@ Before preparing an experiment, read the [device plan](device-tests/current-plan
 
 | Area | Entry points |
 |---|---|
-| HDMI 1 alone on SUB0 | [Native controller](../native/phase2-hdmi-sub0/session.cpp) and [ARM adapter](../native/phase2-hdmi-sub0/main.cpp). [Registration package](build.md#sub0-registration-014) · [Readiness package](build.md#sub0-readiness-012) · [Device gates](device-tests/current-plan.md#hdmi-1-alone-on-sub0) |
+| HDMI 1 alone on SUB0 | [Native controller](../native/phase2-hdmi-sub0/session.cpp) and [ARM adapter](../native/phase2-hdmi-sub0/main.cpp). [Offline picture lab](build.md#direct-picture-lab) · [Resource package](build.md#sub0-resource-015) · [Registration package](build.md#sub0-registration-014) · [Readiness package](build.md#sub0-readiness-012) · [Device gates](device-tests/current-plan.md#hdmi-1-alone-on-sub0) |
 | Native HDMI 4 control | [0.1.12 contract](../native/phase2-hdmi-candidate-0.1.12/README.md), shared session in `native/phase2-hdmi-picture`, SDL/LS2 adapter in `native/phase2-hdmi-dispatch`, bounded dispatch in `native/phase2-context-dispatch` and the [four-method UTP policy](../native/phase2-hdmi-window/policy/README.md). |
 | Browser probes | [Single HDMI preview](../apps/phase2-hdmi-preview/preview.js) and [HDMI pair and tuner probe](../apps/phase2-hdmi-pair/pair.js). [Packaging and tests](build.md#browser-hdmi-preview) |
 | Native research probes | [HDMI 1 ownership core](../native/phase2-media-registration/ownership.cpp) and [HDMI 4 plus silent clip probe](../native/phase2-hdmi-clip/main.cpp). [Ownership build](build.md#hdmi-1-ownership-probe-core) · [Clip build](build.md#hdmi-4-and-silent-clip-probe) |
@@ -26,20 +28,29 @@ Before preparing an experiment, read the [device plan](device-tests/current-plan
 | HDMI scaler evidence | The [HDMI 4 collector and offline replay](../scripts/collect-stock-hdmi4.cjs) identify the first retained request for a matched child. The [first-request checker](../scripts/hdmi2-scaler-evidence.cjs) additionally requires a fresh open, ownership and continuous coverage. It supports ports 2 and 4. Run `npm run test:hdmi-evidence` for both paths and the receiver checks. |
 | Passive and local-media controls | `native/probe`, `native/phase1*`, `apps/probe-ui` and `apps/phase1-browser` contain controls and shared assets. [Local playback evidence](research/c1-smp-ndl-resource-path.md) |
 
-For the current pair, follow the [app's observed handoff](device-tests/c1-journal.md#browser-hdmi-pair--40-second-retry),
-the [stock PS5 scaler measurement](device-tests/c1-journal.md#current-scaler-holder-status),
-the [direct child tests](research/c1-hdmi-interface-map.md#can-the-app-select-sub0-directly-on-the-video-child),
-the [display provider result](research/c1-hdmi-interface-map.md#can-the-registered-display-services-select-sub0-before-acquisition)
-and the [running HDMI 1 decision](research/c1-hdmi-interface-map.md#move-hdmi-1-to-sub0-before-opening-hdmi-4).
-The [Phase 2 milestones](../ROADMAP.md#phase-2-route-to-two-pictures) and
-[current plan](device-tests/current-plan.md#hdmi-4-and-hdmi-1) specify
-what would reopen either native placement.
+## Follow the evidence
+
+- **What already moved?** [B alone on SUB0](device-tests/archive/lg-c1-phase-1.md#mainsub-010-b-only-control--tv-tested-2026-11-11),
+  [both local clips](device-tests/archive/lg-c1-phase-1.md#current-conclusion-and-handoff),
+  [HDMI 4 in the browser](device-tests/c1-journal.md#browser-hdmi-4--moving-picture-and-sound),
+  [HDMI 1 on MAIN](device-tests/c1-journal.md#browser-hdmi-1-connector-ownership)
+  and the [handoff](device-tests/c1-journal.md#browser-hdmi-pair--40-second-retry).
+- **What can be reused?** Compare [decoder and presentation grants](research/c1-hdmi-interface-map.md#compare-with-the-moving-local-clips)
+  with the [browser HDMI request](research/c1-hdmi-interface-map.md#can-javascript-select-the-hdmi-sink).
+  The [browser clip comparison](research/c1-hdmi-interface-map.md#can-a-browser-clip-leave-hdmi-4-active)
+  separates permission to start from actual SUB0 placement.
+  The [native mixed prototype](research/c1-smp-ndl-resource-path.md#isolating-clip-playback-from-hdmi-cleanup)
+  reached [preflight only](device-tests/c1-journal.md#hdmi-4-and-silent-clip-playback-preflight) for playback.
+- **What blocks physical SUB0?** [Managed role delivery](research/c1-hdmi-interface-map.md#can-the-app-select-sub0-directly-on-the-video-child),
+  [direct ownership through teardown](research/c1-hdmi-interface-map.md#direct-ownership-through-inset-teardown)
+  and [the last monitor replay](research/c1-hdmi-interface-map.md#does-gibb-stop-the-sink-it-loaded).
+  Use the [reopening conditions](../STATUS.md#c1-trial-readiness) before resuming a parked route.
 
 ## Keeping the record current
 
 Put TV observations and receipt hashes in the journal and offline findings in
 the firmware map. Compare private IDs only within one continuously observed
-run. Update the history row when a route starts, pauses, resumes or closes.
+run. Record route changes and their reasons in the history. Keep older decisions dated.
 Update Status when the current result, installed artifact or reopening
 condition changes. Keep procedures in the device plan and milestone changes
 in the roadmap.

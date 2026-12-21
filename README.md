@@ -23,19 +23,22 @@ HDMI pictures in the app remain unproven.**
 |---|---|
 | HDMI 4 + HDMI 1 | HDMI 4 froze when HDMI 1 played and resumed when HDMI 1 closed. [Pair trial](docs/device-tests/c1-journal.md#browser-hdmi-pair--40-second-retry) |
 | HDMI 4 + built-in tuner | The live channel replaced HDMI 4. HDMI 4 resumed when the tuner closed. [Tuner trial](docs/device-tests/c1-journal.md#hdmi-4-and-live-tuner-playback) |
-| Two local clips | Both clocks briefly advanced on separate video surfaces. Audio ownership and sustained playback remain open. [Local clip trial](docs/device-tests/c1-journal.md#phase-1) |
+| Two local clips | [Native playback](docs/device-tests/archive/lg-c1-phase-1.md#current-conclusion-and-handoff) showed both clocks advancing for 8.056 s in the final smoke test. The [browser MP4 test](docs/device-tests/archive/lg-c1-phase-1.md#browser-html5-comparison) recorded no overlap. |
 
 Other combinations, including IPTV, have separate evidence and readiness
 records. [Source combinations](docs/research/c1-hdmi-evidence-ledger.md#source-combinations)
 
 ## Where Phase 2 stands
 
-The next research question is whether our app can start the HDMI 4 video
-child on the secondary scaler, leaving the main scaler for HDMI 1. A stock
-PS5 watch verified the normal main-scaler allocation. The app still needs
-a way to choose the secondary role before the child's first request.
-The hardware milestone remains **independently live HDMI 1 + HDMI 2**.
-[Trial reopening conditions](STATUS.md#c1-trial-readiness) · [Roadmap](ROADMAP.md#phase-2-route-to-two-pictures)
+**The physical target is a moving HDMI 1 picture on SUB0 with MAIN free.**
+The [local clip control](docs/device-tests/archive/lg-c1-phase-1.md#mainsub-010-b-only-control--tv-tested-2026-11-11)
+already showed motion on SUB0 alone. HDMI uses a different player.
+The native HDMI 4 + local clip prototype stopped before playback at its
+permission check. No active trial is ready.
+
+Start with [Status](STATUS.md#one-next-step) for the single offline check
+and [the roadmap](ROADMAP.md#phase-2-route-to-two-pictures) for the route
+from one physical inset to independently live **HDMI 1 + HDMI 2**.
 
 ## Concept layouts
 

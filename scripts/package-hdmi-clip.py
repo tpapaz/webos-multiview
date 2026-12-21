@@ -1,4 +1,4 @@
-"""Package the HDMI clip probe, SUB0 reader or registration check offline."""
+"""Package the HDMI clip probe or a bounded SUB0 check offline."""
 import argparse
 import hashlib
 import io
@@ -13,10 +13,13 @@ parser = argparse.ArgumentParser(description=__doc__)
 mode = parser.add_mutually_exclusive_group()
 mode.add_argument('--sub0-readiness', action='store_true')
 mode.add_argument('--sub0-registration', action='store_true')
+mode.add_argument('--sub0-resource', action='store_true')
 args = parser.parse_args(None if __name__ == '__main__' else [])
-REGISTRATION = args.sub0_registration
-SUB0 = REGISTRATION or args.sub0_readiness
-VERSION = '0.1.4' if REGISTRATION else '0.1.2' if SUB0 else '0.1.13'
+RESOURCE = args.sub0_resource
+DIRECT = RESOURCE or args.sub0_registration
+CHECK = 'resource' if RESOURCE else 'registration'
+SUB0 = DIRECT or args.sub0_readiness
+VERSION = '0.1.5' if RESOURCE else '0.1.4' if DIRECT else '0.1.2' if SUB0 else '0.1.13'
 OUTPUT = ROOT / 'build/phase-2' / (('hdmi-sub0-' if SUB0 else 'hdmi-clip-') + VERSION)
 SOURCE = ROOT / 'native' / ('phase2-hdmi-sub0' if SUB0 else 'phase2-hdmi-clip')
 FIXTURE = ROOT / 'build/phase-1/package-sinks'
@@ -115,19 +118,28 @@ def check_registration(executable, binary, abi):
                 'LSSetDisconnectHandler', 'LSCall', 'LSCallOneReply', 'LSCallCancel',
                 'LSMessageGetPayload', 'LSMessageGetResponseToken', 'LSMessageGetSender',
                 'LSMessageGetSenderServiceName', 'LSMessageIsHubErrorMessage', 'LSErrorInit', 'LSErrorFree'}
+    methods = (b'registerPipeline', b'subscribe', b'unregisterPipeline')
+    if RESOURCE:
+        expected.update({'LSRegisterCategory', 'LSCategorySetData', 'LSMessageGetCategory', 'LSMessageGetMethod'})
+        methods += (b'getActivePipelines', b'tryAcquire', b'release')
+        check(all(name in binary for name in (b'acquireComplete', b'SUB_SCALER', b'MAIN_SCALER',
+              b'baseline', b'vacant', b'try-sub', b'held', b'release-sub', b'empty', b'absent',
+              b'notice-valid')), 'Missing resource lifecycle markers')
+    else:
+        check(not any(name in binary for name in (b'Acquire', b'SUB_SCALER', b'MAIN_SCALER')),
+              'Unexpected acquisition capability')
     check({s for s in imports if s.startswith('LS')} == expected and
           not any('resource_mgr_client' in s for s in abi['runtimeSha256']), 'Unexpected direct LS2 ABI')
-    methods = (b'registerPipeline', b'subscribe', b'unregisterPipeline')
     check(binary.count(b'luna://') == len(methods) and
           all(b'luna://com.webos.media/' + method + b'\0' in binary for method in methods),
           'Unexpected registration endpoints')
     check(all(name in binary for name in (b'com.webos.rm.client._', b'rm-ready', b'rm-closed',
-          f'registration-{VERSION}.log'.encode(), b'await-ok', b'rm-unregister', b'removal', b'rm-cancelled',
+          f'{CHECK}-{VERSION}.log'.encode(), b'await-ok', b'rm-unregister', b'removal', b'rm-cancelled',
           b'pthread_tryjoin_np', b'g_main_context_acquire')), 'Missing registration lifecycle markers')
     check(imports.isdisjoint({'fork', 'vfork', 'system', 'popen'}) and
           not any(s.startswith(('exec', 'posix_spawn')) for s in imports), 'Unexpected process launcher')
     check(not any(name in binary for name in
-          (b'Acquire', b'SUB_SCALER', b'MAIN_SCALER', b'getStatus', b'ResourceManagerClient', b'ls-monitor',
+          (b'videooutput', b'VHDMIRX', b'getStatus', b'ResourceManagerClient', b'ls-monitor',
            b'setDisplayWindow', b'setVideoData', b'ExportedWindow', b'libplayerAPIs', b'libresource_mgr_client',
            b'dlopen', b'dlsym', b'HDMI', b'com.webos.service.utp')), 'Unexpected registration capability')
 
@@ -137,14 +149,14 @@ def main():
     check(PACKAGE.exists() == receipt.exists(), 'Incomplete package or receipt slot')
     manifest_bytes = (SOURCE / 'appinfo.json').read_bytes()
     manifest = json.loads(manifest_bytes)
-    if REGISTRATION:
+    if DIRECT:
         check(set(manifest) == {'id', 'version', 'vendor', 'type', 'main', 'title', 'icon',
                                 'transparent', 'requiredACG'}, 'Unexpected manifest fields')
-        manifest.update(version=VERSION, title='MultiView SUB0 Registration')
+        manifest.update(version=VERSION, title='MultiView SUB0 ' + CHECK.title())
         manifest_bytes = (json.dumps(manifest, indent=2) + '\n').encode()
     check((manifest['id'], manifest['version'], manifest['main'], manifest['type'], manifest['requiredACG']) ==
           (APP, VERSION, MAIN, 'native', []), 'Unexpected manifest')
-    arm = OUTPUT / 'arm' / 'registration' if REGISTRATION else OUTPUT / 'arm'
+    arm = OUTPUT / 'arm' / CHECK if DIRECT else OUTPUT / 'arm'
     executable = arm / MAIN
     binary = executable.read_bytes()
     abi_bytes = ((arm if SUB0 else OUTPUT) / 'direct-abi.json').read_bytes()
@@ -154,7 +166,7 @@ def main():
     control = sha(CONTROL.read_bytes())
     check(control == 'cb7ec17381a23526299545300f5437c3d1fbeb12e45f1466adc05a71ec829e4f',
           'Single-input control differs from the retained receipt')
-    if REGISTRATION:
+    if DIRECT:
         check_registration(executable, binary, abi)
     elif SUB0:
         check(all(name in binary for name in (b'getStatus', f'readiness-{VERSION}.log'.encode(),

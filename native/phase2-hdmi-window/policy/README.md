@@ -24,9 +24,11 @@ connection `io.github.tpapaz.multiview.hdmiwindow`, for four additional methods:
 Remote payloads are under `/var/luna-service2/multiview-hdmi-window/`. The original
 manifest is held at
 `/var/luna-service2/multiview-hdmi-window/hdmiwindow-utp.manifest.removed-20261114-001.json`,
-outside scan roots. Its historical filename does **not** mean it is unloaded.
-Latest authorized activation loaded that exact file and verified exact coverage;
-the grant is retained pending trial/separate cleanup. [Actual result](../../../docs/device-tests/archive/c1-first-picture-campaign-2026-11-15.md#014-narrow-permission-activation-and-coverage-verified).
+outside scan roots. The filename alone cannot establish runtime state.
+The [November 14 activation](../../../docs/device-tests/archive/c1-first-picture-campaign-2026-11-15.md#014-narrow-permission-activation-and-coverage-verified)
+verified the four methods then. The [later 0.1.13 preflight](../../../docs/device-tests/c1-journal.md#hdmi-4-and-silent-clip-playback-preflight)
+found the group absent and zero of four methods covered. No playback
+launch followed. Present admission and the reason for the change are unknown.
 
 No LG/generated policy replacement, role/service, inbound endpoint, wildcard,
 borrowed caller, broad all/private or bus-admin grant is added. App requiredACG
@@ -50,8 +52,8 @@ hardware release. Installed/generated bindings remain separate acceptance gates.
 
 The earlier live removal lost transport with receipt/execution/cause unknown.
 Later preservation/owner boot/denied maps independently established rollback;
-the frozen changed-UUID gate stayed failed. Latest activation loaded the grant
-again. No removal retry, manifest move, reload/service restart or routine boot
+the frozen changed-UUID gate stayed failed. The November activation preceded
+the 0.1.13 preflight. No activation, removal retry, manifest move, reload/service restart or routine boot
 is queued. Do not revoke cleanup methods while acquisition might still need them.
 [Full historical analysis](../../../docs/research/archive/c1-hdmi-admission-2026-11-14.md).
 

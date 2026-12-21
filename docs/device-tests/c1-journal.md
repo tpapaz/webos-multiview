@@ -8,6 +8,150 @@ preparation wording is not current authorization or a replay queue. Current
 permission/bounds live in the [current plan](current-plan.md); interpretation
 corrections and saved-input locations live in the [evidence ledger](../research/c1-hdmi-evidence-ledger.md).
 
+## Saved AV mute manager
+
+**2026-12-20, OLED55C14LB, 03.53.45 reference firmware.** One pinned
+SFTP connection read only `/usr/sbin/avmutemanager` (189,956 bytes)
+and closed normally, 10:22:00.177–10:22:01.205 UTC. No service calls,
+playback or input changes. Runtime behavior remains untested.
+Private `build/phase-2/c1-sub0-mute-20261220-001/receipt.json` SHA-256
+`392b0a4facd52251ab3bb0c57136d582344afa2adfbc4bf78161896e851fe846`.
+[Offline use](../build.md#sub0-unmute-replay).
+
+## HDMI 1 timing on Home
+
+**2026-12-20, OLED55C14LB, 03.53.45 reference firmware. Verified fresh
+HDMI 1 receiver timing.** The owner confirmed Glasshouse Home stayed
+visible without a preview or input switch and normal operation afterward.
+The laptop was on HDMI 1 and the PS5 on HDMI 4. We changed only Windows
+display modes. No TV app launch, receiver request, playback or TV write.
+
+| Windows LG active signal | Port 3 stable dimensions, two samples | PHY lock | AVI receive IRQ #109 | Sample interval |
+|---|---|---|---|---|
+| 1080p60 | 1920 × 1080 twice | Both | 67517 → 67593 | 1266 ms |
+| 720p60 | 1280 × 720 twice | Both | 70040 → 70118 | 1299 ms |
+| 1080p60 | 1920 × 1080 twice | Both | 71546 → 71625 | 1316 ms |
+
+Windows supplied the refresh rate. The TV filter retained dimensions,
+lock and counts. Vertical and horizontal measurement, VSYNC and AVI change
+counters stayed zero. All nine checks before, between and after samples
+found Home in front, MAIN and SUB0 disconnected and no MAIN or SUB scaler
+held. Each pinned connection closed. The final baseline inventory already
+had an HDMI input and receiver together. All six subsequent inventories
+recorded the pair `HDMI_INPUT[0]` and `VHDMIRX[1]` on one row.
+The holder's identity and continuity across connections are unknown.
+This test observed no SUB0 picture and did not exercise a cold start.
+
+**Setup stops.** The first attempt stopped on one locked 3840 × 2160
+sample. Windows confirmed 4K60. A 1080p desktop still produced 4K60
+until the active timing was explicitly set. The first true 1080p attempt
+stopped at inventory before any receiver read. The cause was not retained.
+The owner reconfirmed normal Home without playback before the fresh run.
+Afterward Windows again reported duplication, desktop 1920 × 1200 and LG
+active 3840 × 2160 at 60 Hz.
+
+Private receipts under `build/phase-2/c1-passive-timing-20261220-`
+(suffix and SHA-256 below). [Reader and bounds](../build.md#passive-hdmi-1-timing)
+
+| Receipt | SHA-256 |
+|---|---|
+| `001/baseline.json` | `742fef8473f49cda0e8964caa545ced6607a3bd5cad5cb188b468d3df2aa0583` |
+| `002/baseline.json` | `009629c4c1d357007ed507fffa5584cff0486281102609b37b8ad3bef9f2e769` |
+| `003/baseline.json` | `c64afc9b340edb1fbcfb99a8e71bf9fb029a4786485e6e986d41d30632244209` |
+| `003/change.json` | `ce636bd9a9ce7de991f85385d1997e63c40b91ae7642b1ea2e3801018afa78f6` |
+| `003/restore.json` | `6946902301dc03981567e8ce57b5cbd2bdb70b3a96e3ed1e30cf1a3df21c40fa` |
+| `003/restored-display.txt` | `e77f836db54971cec9e3445dbf3699f21d9d052ff32b6af396a30c6db3d0b9e7` |
+
+## SUB0 Resource 0.1.5 launch
+
+**2026-12-20 local time, OLED55C14LB, 03.53.45 reference firmware.
+One launch passed. All three SUB_SCALER units were granted and released.**
+The owner confirmed Glasshouse Home without preview or sound and was
+ready for OK. One pinned session checked the [stopped installation](#sub0-resource-015-installation),
+all three file hashes, private role hash, both unused trace paths and
+foreground Home. SAM acknowledged one launch. The app opened the
+resource client only after OK.
+
+| App elapsed time | Evidence from the 41-stage trace |
+|---|---|
+| 411 ms | Awaiting OK |
+| 1,428–1,441 ms | Private client opened, registration validated, both subscription replies accepted |
+| 1,443 and 1,446 ms | Same ID empty, no other SUB holder, MAIN ownership consistent |
+| 1,446–1,448 ms | One `tryAcquire`, one acknowledgment and one valid `acquireComplete` |
+| 1,451 ms | Inventory confirmed own SUB indices 0, 1, 2. Full release began |
+| 1,453–1,456 ms | Positive release reply, then same ID present with empty resources **before** unregister |
+| 1,458–1,461 ms | Matching removal reply, row absent, subscription count 2, local cancellation and private close succeeded, result 0 |
+| 2,963–3,118 ms | Exit intent 0, SDL quit, worker join and public close |
+
+The [client checks](../research/c1-hdmi-interface-map.md#sub0-resource-client-verification)
+compared MAIN ownership across five inventory snapshots. The redacted
+trace records the comparisons, not whether MAIN was occupied or idle.
+The held and empty observations were 5 ms apart. They establish a brief
+allocation cycle only. No HDMI receiver, display connection, playback,
+failure injection or policy edit. No evidence of sustained video.
+
+**Exit and restoration.** Running at 690 and 1,988 ms from dispatch,
+absent at 4,097 and 6,299 ms. The two new SAM rows appeared close first.
+The TV timestamps put exec at 23:29:49.647550 and close at 23:29:52.807358,
+3,159.808 ms apart with wait status 0. Both mode-0600 trace copies matched
+(639 bytes). Home returned and SSH closed. The owner saw green, then Home,
+and confirmed normal remote and sound. This attempt is spent.
+
+The single-use command `node build/phase-2/c1-sub0-resource-015-20261220-001/once.cjs --once`
+returned 0. Offline review matched the trace, receipt, installed hashes
+and timestamp order. Retain the following SHA-256 records beside the runner.
+
+| Evidence | SHA-256 |
+|---|---|
+| `resource.json` | `234c7ae8ed19998b29b601bf7f991944707404dd5e4264550fb16202306ca96d` |
+| `stages.log` | `242020615348b6de358509a364fa3379f1378152bc8327054a23d1a35ccbd60f` |
+
+## SUB0 Resource 0.1.5 installation
+
+**2026-12-20 local time, OLED55C14LB, 03.53.45 reference firmware.
+Installed and stopped. No launch.** The owner reported Glasshouse Home
+without a preview. The pinned session confirmed Home, stopped 0.1.4,
+its three installed file hashes and both unused 0.1.5 trace locations.
+The local and staged [Resource IPK](../build.md#sub0-resource-015)
+matched the recorded SHA-256. One install upgraded only
+`io.github.tpapaz.multiview.hdmisub`. SAM listed 0.1.5 and the installed
+executable, appinfo and icon matched `installed-bindings.json`.
+
+The generated manifest changed only in version from [0.1.4](#sub0-registration-014-installation).
+The private role and app client file were byte-identical. The regular
+role matches the executable, allows the app ID and `com.webos.rm.client.*`
+and restricts that pattern's inbound and outbound peers to `com.webos.media`.
+The app ID's own client groups remain public only.
+
+Three `queryServicePermissions` reads covered the media service,
+`com.webos.rm.client._*` and a synthetic matching name. Each reply
+matched the corresponding [earlier lookup](#sub0-resource-client-permissions)
+byte for byte. Both client subjects gave the same exact path intersections.
+
+| Direction | Methods | Shared group |
+|---|---|---|
+| Client to media | `registerPipeline`, `subscribe`, `getActivePipelines`, `tryAcquire`, `release`, `unregisterPipeline` | `private` for all six |
+| Media to client | `acquireComplete` | `private` |
+
+These are metadata checks. No client was registered and no media
+method was invoked. Home remained foreground at the final check, the
+app was stopped and neither trace existed. Staging was removed and SSH
+closed. No acquisition, playback, input switching or policy edits.
+Runtime admission and recovery remain unknown.
+
+Private evidence under `$run = 'build/phase-2/c1-sub0-resource-015-20261220-001'`.
+The single-use command `node "$run/install.cjs" --install-once` returned
+0. The receipt spans 4,812 ms. Preserve the following SHA-256 records.
+
+| Evidence | SHA-256 |
+|---|---|
+| `install.json` | `80796d6b46db205da43c0fdf341da528d86ea61e6f979c903244902cdbfe5df0` |
+| `manifest.json` | `eb64d8b72515e0a451ccf37bf046ec16e982d065b9ee8b4944c980580e32335a` |
+| `private-role.json` | `1c5ac43de5cb50355eac4823178b5ba1316c3d9c5c90e93f1eaf540eda5ad5d1` |
+| `app-client.json` | `eb5c2bd9fe8fcdc78b8ff8f9a7b338675c9d109c0ad2879d3b494c32889317b1` |
+| `media.json` | `c54d1d0d2dec854d164ce838fad510d65168dac9e79920c3d526b39c22660881` |
+| `callbackPattern.json`, `example.json` | `32962b8d3607c9afebb4fad369381297ced4582b9d4ad87e3348f2862d53128d` |
+
 ## SUB0 Registration 0.1.4 launch
 
 **2026-12-19, OLED55C14LB, 03.53.45 reference firmware. One launch,

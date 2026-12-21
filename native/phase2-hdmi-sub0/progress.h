@@ -18,7 +18,11 @@ public:
         const int parent = open(directory, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
         if (parent < 0) return false;
         struct stat st{};
-#ifdef SUB0_REGISTRATION
+#ifdef SUB0_PICTURE
+        constexpr auto file = "picture-lab.log";
+#elif defined(SUB0_RESOURCE)
+        constexpr auto file = "resource-0.1.5.log";
+#elif defined(SUB0_REGISTRATION)
         constexpr auto file = "registration-0.1.4.log";
 #else
         constexpr auto file = "readiness-0.1.2.log";
@@ -31,7 +35,7 @@ public:
     }
     // No stdio buffering or signal handler needed for a process killed by SIGALRM.
     bool mark(const char* stage, int code = 0) {
-        if (fd < 0) return true; // The unpackaged picture lab has no trial file.
+        if (fd < 0) return true; // Host fixtures can omit the trial file.
         char line[64];
         const int n = std::snprintf(line, sizeof(line), "%lld %s %d\n", hdmi::boottimeMs()-start, stage, code);
         if (n <= 0 || size_t(n) >= sizeof(line) || bytes + n > 2048) return false;

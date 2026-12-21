@@ -11,10 +11,20 @@ LG OLED C1, firmware 03.53.45. [Current status](../../STATUS.md) · [Device jour
 - [First disconnect and wrapper shutdown](#who-owns-the-first-inset-disconnect) · [HDMI timing through MAIN takeover](#does-sub0-still-query-hdmi-1-after-main-takeover)
 - [Fresh receiver samples and video mute](#does-hdmi-1-produce-fresh-timing-for-sub0)
 - [Display mute, blank and freeze through takeover](#does-releasing-main-suppress-sub0)
+- [Direct ownership through inset teardown](#direct-ownership-through-inset-teardown)
+- [Video child ownership on parent loss](#video-child-ownership-on-parent-loss)
+- [Which HDMI pipeline does the service monitor close?](#which-hdmi-pipeline-does-the-service-monitor-close)
+- [Does GIBB stop the sink it loaded?](#does-gibb-stop-the-sink-it-loaded)
+- [SUB0 source and reset at the processor mailbox](#sub0-source-and-reset-at-the-processor-mailbox)
+- [Passive HDMI 1 timing on Home](#passive-hdmi-1-timing-on-home)
+- [O20 inset processing](#o20-inset-processing)
+- [What clears SUB0 mute with MAIN idle?](#what-clears-sub0-mute-with-main-idle)
+- [SUB0 buffer use and close](#sub0-buffer-use-and-close)
 - [HDMI 2 first-scaler assignment](#can-hdmi-2-select-sub0-during-setup)
 - [HDMI 1 ownership and placement](#hdmi-1-ownership-and-secondary-placement)
 - [Moving a running HDMI 1 session](#move-hdmi-1-to-sub0-before-opening-hdmi-4)
 - [HDMI 4 startup replay](#hdmi-4-startup-replay)
+- [Browser HDMI 4 and a local clip](#can-a-browser-clip-leave-hdmi-4-active)
 - [Registered parent and cached secondary command](#registered-parent-and-cached-secondary-command)
 - [C1 media client and pipeline manager](#can-the-c1-media-client-prime-the-hdmi-4-parent)
 - [Managed preload and the HDMI video child](#can-a-managed-preload-own-the-hdmi-4-video-child)
@@ -1505,7 +1515,7 @@ confirm processor acceptance, signal lock or motion.
 
 | Path | Evidence |
 |---|---|
-| Select and poll | `vsc_set_input` stores the HDMI port per window at `0x66a248–0x66a25c` and commits the descriptor on success at `0x66a0c0–0x66a0e4`. `vsc_v4l2_vp_thread` walks four records at `0x66c04c–0x66c07c`. The HDMI branch reads the selected byte at `0x668f2c` and follows `0x668f3c → 0x6545b0 → 0x792ff0 → 0x6f7490`. |
+| Select and poll | `vsc_set_input` stores the HDMI port per window at `0x66a248–0x66a25c` and copies the descriptor [even on a failed submission](#sub0-source-and-reset-at-the-processor-mailbox) at `0x66a0cc–0x66a0e4`. `vsc_v4l2_vp_thread` walks four records at `0x66c04c–0x66c07c`. The HDMI branch reads the selected byte at `0x668f2c` and follows `0x668f3c → 0x6545b0 → 0x792ff0 → 0x6f7490`. |
 | Receiver | The chip branch above 0x249f binds `HDMI21_HAL_Rx_Get_StableTimingInfo` at `0x6f6878–0x6f6884`, `0x6f696c–0x6f699c`. The getter indexes rows at `0x7415ec–0x741620`, checks readiness through `0x741774–0x741814` and uses +0x6dc/+0x6d0 at `0x741ee8`. Input select `0xb316cc–0xb316f0` and disconnect `0x793920–0x793928` call the separate activation setter `0x73a290`. |
 | Format | `0x669008–0x66901c` sends the 100-byte request and continues without checking the result. `_ioctl_source` copies it by window before calling `DE_IO_SetCviSrcType` at `0x63fdcc–0x63fdfc`. Message calls at `0x64393c/0x643988` precede HAL dispatch at `0x643998 → 0x64c710`. The O20 routine copies to one shared last-request location at `0x681724–0x681730`. The periodic cache write and getter are separate at `0x668ce8–0x668d24` and `0x66c3e8`. |
 
@@ -1712,8 +1722,8 @@ line 153 (`a6338d7ad837`). The other six display methods use the root
 category at `0x6a5ee–0x6a894`. The replay below dispatched by handler
 address. It verified the effect of supplying the fields inside the
 handler and could not catch an incorrect URI. The corrected
-[session](../../native/phase2-hdmi-sub0/session.cpp#L233) supplies
-`display/setDisplayWindow`. The [host case](../../tests/host/hdmi_sub0_test.cpp#L151-L154)
+[session](../../native/phase2-hdmi-sub0/session.cpp#L263) supplies
+`display/setDisplayWindow`. The [host case](../../tests/host/hdmi_sub0_test.cpp#L43-L44)
 checks the complete `luna://com.webos.service.videooutput/display/setDisplayWindow`
 using the same [URI builder](../../native/phase2-hdmi-sub0/session.h)
 as the [adapter](../../native/phase2-hdmi-sub0/main.cpp). The corrected
@@ -1738,7 +1748,7 @@ through. [C1 permission metadata](../device-tests/c1-journal.md#sub0-resource-cl
 covers the library's name and methods. **Runtime admission is unknown.**
 The 0.1.2 reader omitted this code. Registration 0.1.3 omits acquisition.
 
-**Which caller?** The [lab adapter](../../native/phase2-hdmi-sub0/main.cpp#L255-L299)
+**Which caller?** The original SDK adapter
 and ARM lab `7b2eef31f766` (SHA-256 prefix, calls at `0x12ffc`,
 `0x13024`, `0x1304c`, `0x130c0`) create with a null ID, register
 `media`, read the connection ID and call TryAcquire.
@@ -1782,8 +1792,8 @@ actual subscription delivery, HDMI receiver, display or TV was exercised.
 | Private case | Result |
 |---|---|
 | `idle`, `main` | C returned true, state true, matching ID and one unit each at SUB indices 2, 1, 0. The optional prior MAIN[0] holder stayed intact. Delivered release and unregister restored the prior records. |
-| `occupied` | One SUB unit held elsewhere. C returned false, state false, index −1. No partial grant or eviction. The [lab parser](../../native/phase2-hdmi-sub0/session.cpp#L170-L186) accepted the two complete grants, rejected this response and rejected mismatched IDs. |
-| `registerLost`, `subscribeLost` | A false registration send still reached a 30 s wait (`0x8fd0–0x8fe6`), longer than the lab's [28 s alarm](../../native/phase2-hdmi-sub0/main.cpp#L414). A false subscribe return still left registration true. |
+| `occupied` | One SUB unit held elsewhere. C returned false, state false, index −1. No partial grant or eviction. The original lab parser accepted the two complete grants, rejected this response and rejected mismatched IDs. |
+| `registerLost`, `subscribeLost` | A false registration send still reached a 30 s wait (`0x8fd0–0x8fe6`), longer than the lab's then-current 28 s alarm. A false subscribe return still left registration true. |
 | `denied`, `missing` | With a modeled false TryAcquire send, the client reached an untimed condition wait at `0x9e38`. With delivery but no completion, the server already held all three units for the waiting client. These cases stop at the wait. No real permission denial was simulated by LS2. |
 | `releaseLost`, `unregisterLost` | Separately returning false from each send still yielded C success. Before unregister, a missed release left all units held. After delivered release, a missed unregister left an empty registration. Process death was outside the replay. |
 
@@ -1822,7 +1832,7 @@ metadata cannot establish successful name registration, message delivery,
 a grant or cleanup. The later [identity check](#can-the-app-create-its-own-resource-client)
 examines a direct implementation of the same client contract.
 
-**Unsafe to test on TV.** The [controller](../../native/phase2-hdmi-sub0/session.cpp#L189-L222)
+**Unsafe to test on TV.** The earlier SDK controller
 can wait inside synchronous calls and trusts local cleanup booleans.
 Bound the waits and verify actual release and removal independently.
 A grant alone says nothing about an advancing HDMI source.
@@ -1930,10 +1940,10 @@ two dispatch sites and removal calls.
 ### Subscription confirmation before acquisition
 
 **Implemented and tested offline, 2026-12-19, OLED55C14LB 03.53.45
-reference providers.** The [controller](../../native/phase2-hdmi-sub0/session.cpp#L189-L205)
+reference providers.** The former observer controller
 gates its only acquisition on the current registration. A failed check
 calls finish once, skips acquisition and display changes and returns
-`SubscriptionUnconfirmed`. The [lab returns 76](../../native/phase2-hdmi-sub0/main.cpp#L378)
+`SubscriptionUnconfirmed`. The original lab returns 76
 through normal teardown. An unregister attempt alone cannot establish
 removal.
 
@@ -1945,8 +1955,8 @@ internally at `0x11ae0`. The earlier false-send control still returned
 successful registration. A second handle's subscription cannot protect
 the original sender's [disconnect path](#client-loss-before-grant-delivery).
 
-**Candidate observer.** The [unpackaged adapter](../../native/phase2-hdmi-sub0/main.cpp#L255-L283)
-keeps the existing library-generated name and handle. Its [monitor](../../native/phase2-hdmi-sub0/subscription-monitor.h)
+**Historical observer.** The [archived adapter](../build.md#direct-picture-lab)
+keeps the existing library-generated name and handle. Its `subscription-monitor.h`
 uses a fresh private pipe and fixed `/usr/bin/ls-monitor --filter=com.webos.media --json`
 under the app credentials. It rejects root, sets no-new-privileges, discards
 pre-registration input, and stops and reaps its child before acquisition.
@@ -1959,7 +1969,7 @@ ran from the development connection. The [in-app check](#registration-only-clien
 stopped before resource creation. Visibility, buffering and actual C1
 envelope shape remain **unknown**.
 
-The [matcher](../../native/phase2-hdmi-sub0/session.cpp#L91-L165) requires
+The historical matcher requires
 a media registration call from the generated client, its returned
 connection ID matching the C getter, then a different request token for
 subscribe with that media ID. Both replies must match the subscribe token
@@ -2012,14 +2022,14 @@ returned local success without removing the registration. In the retained
 handler at `0x55dfc` returned the matching `mediaId`, `returnValue:true`,
 `errorCode:0` and `errorText:"No Error"`. The record was absent afterwards.
 This replay modeled delivery and used no acquisition. The
-[matcher](../../native/phase2-hdmi-sub0/session.cpp#L91-L165) requires the
+historical matcher requires the
 original subscription evidence before unregister, then a distinct request
 token and this successful reply across the reversed unique endpoints.
 It rejects a stale ID, wrong token, rejection, missing or duplicate message.
 When subscription evidence is incomplete, local cleanup still runs for a
 registered handle. The probe cannot certify removal in that case.
 
-**[Bounds and outcomes](../../native/phase2-hdmi-sub0/main.cpp#L301-L338).**
+**Original bounds and outcomes.**
 After focus and fresh OK, observation runs for up to two seconds plus
 450 ms for cleanup evidence. The monitor has a three-second alarm. The
 app starts with a 22-second alarm, limits progression to 12 seconds and
@@ -2043,14 +2053,14 @@ client IDs are recorded by the probe.
 **[Verified on C1, one launch](../device-tests/c1-journal.md#sub0-registration-013-launch).**
 The loader reached the UI and OK triggered the observer. The 104 ms
 from `observer` to result 77, with no `rm-create`, places the stop before
-[ResourceManagerClientCreate](../../native/phase2-hdmi-sub0/main.cpp#L255-L267).
+`ResourceManagerClientCreate`.
 The earlier `register` and final `unregister` refer to the app's own LS2
 handle. The zero resource flags describe skipped operations. There was
 no media-service rejection, grant or outstanding resource client from
 this attempt.
 
 **Candidate explanation.** The timing fits the initial 100 ms wait and
-an unsuccessful [first pipe read](../../native/phase2-hdmi-sub0/subscription-monitor.h#L40-L50).
+an unsuccessful first pipe read (`subscription-monitor.h:40–50`).
 The probe did not retain the child exit status, startup error or read
 failure category. It cannot distinguish an unavailable executable,
 permission failure, early child exit or another observer setup error.
@@ -2186,7 +2196,7 @@ The server snapshot does not test remote delivery of cancellation,
 later disconnect recovery or the lifetime of every watcher. The deadline
 is a logical check, not a measured bound on real blocking calls. No
 permission, physical picture or cleanup after a grant has been verified.
-[Next decision](../device-tests/current-plan.md#hdmi-1-alone-on-sub0).
+[Physical picture requirements](../device-tests/current-plan.md#hdmi-1-alone-on-sub0).
 
 ### Can the app create its own resource client?
 
@@ -2253,7 +2263,7 @@ use the same ID, executable path and empty `requiredACG`, but the
 executables differ. No regenerated 0.1.3 role was captured. Host pattern
 tests and disassembly do not exercise live role merging, name admission,
 effective groups, trust checks, callbacks or teardown. No LS2 call,
-acquisition or TV access occurred. [Next step](../device-tests/current-plan.md#hdmi-1-alone-on-sub0).
+acquisition or TV access occurred. [Physical picture requirements](../device-tests/current-plan.md#hdmi-1-alone-on-sub0).
 
 ### Direct registration package
 
@@ -2269,7 +2279,7 @@ observer or resource wrapper. No resources are requested.
 
 The [callback](../../native/phase2-hdmi-sub0/ls2.h#L74-L125) checks the
 handle, token, deadline, media service name, unique peer and
-[payload](../../native/phase2-hdmi-sub0/session.cpp#L102-L117). Only the
+[payload](../../native/phase2-hdmi-sub0/session.cpp#L204-L220). Only the
 validated registration reply supplies the ID. Back during registration
 still allows the pending ID reply to arrive for cleanup. A known ID
 triggers one removal attempt even after subscription failure if transport
@@ -2327,6 +2337,1001 @@ an inbound `acquireComplete` call. That reverse call is distinct from
 the replies already demonstrated. Scaler ownership, release and physical
 HDMI presentation remain unknown on TV for this client.
 
+### Direct SUB grant and independent release check
+
+**Verified offline, saved OLED55C14LB 03.53.45 code, 2026-12-19.**
+One direct ARM client received all three SUB units and released them
+while a separate simulated client held MAIN[0]. The [two replay passes](../build.md#direct-sub-grant-replay)
+used 26 cases each. Only the two valid delivery orders passed the entire
+exchange. All 127 reads in the second pass agreed with the underlying
+records and free masks. There were zero writes to the watched MAIN
+mask, allocation list and unit fields. Its owner, record, node and index
+were unchanged, the queue stayed empty at checkpoints and there were
+no policy requests. This measures allocator isolation. No HDMI receiver,
+display connection, media frames or TV were involved.
+
+**What reached the client.** The fixture reused the [direct LS2 exchange](#direct-ls2-subscription-and-removal)
+and waited for both subscription replies. It issued one non-evicting
+`tryAcquire` for three `SUB_SCALER` units. Two messages matter.
+
+1. In `media-server.elf` (`1f3a45553139`), `0x576c0` enqueues at
+   `0x57d12` and sends a simple positive reply at `0x57d18–0x57d1e`.
+   The same reply arrived when another holder occupied SUB[2]. That
+   case granted nothing and preserved the other holder.
+2. The server separately addressed `/acquireComplete` to the registered
+   sender. In `libluna-service2.so.3` (`e731f7ab993d`), method dispatch
+   at `0xb9e8` parsed the payload, looked up category and method
+   (`0xba46–0xba5a`, `0xbb00–0xbb0c`), compared synthetic group masks
+   (`0xbb92`) and called the ARM handler at `0xbe18`. Disjoint masks
+   prevented callback entry even with all three units already allocated.
+   The fixture checked the handle, path, service, unique peer, current ID,
+   500 ms logical deadline, true state and exactly one unit at each of
+   indices 0, 1 and 2. Completion could arrive before or after the simple
+   reply. Neither message alone authorized use of the grant.
+
+**Why release needs an independent read.** Earlier queue replays stubbed
+`sendSimpleResponse`. This experiment ran the saved connector formatter
+(`ums-connector-impl.elf` `ade285c32b1e`, `0xa604–0xa654`). The release
+handler at `0x584a8` calls the manager at `0x5882a`, then loads true at
+`0x5882e` and sends the reply at `0x58836`. It returns no unit list.
+The [saved inventory handler](#can-an-existing-hdmi-video-child-be-identified-while-it-holds-the-scaler)
+at `0x5304c–0x53696` supplied an independent view before unregister
+could reclaim remaining units. The fixture matched the exact current
+`id` even though the row lacked `currentAppId`.
+
+| Case | Release reply at client | Own SUB indices just before unregister |
+|---|---|---|
+| All three validated units returned | True | Empty array, row still present |
+| Only index 2 returned in the test payload | True | 0 and 1 still held |
+| Empty list in the test payload | True | 0, 1 and 2 still held |
+| Release processed, reply withheld or misdirected | Unconfirmed | Empty array, row still present |
+| Send failed, request lost or modeled rejection | Missing or false | 0, 1 and 2 still held |
+
+Partial and empty lists were offline controls. The rejection injected a
+negative reply without running release. In the successful path the
+free mask changed from 7 to 0 to 7, and only then did unregister remove
+the row. An absent row cannot distinguish explicit release from cleanup
+during unregister. A missing or mismatched removal reply still failed
+the exchange even when the row was gone.
+
+**Recovery boundaries.** Incomplete subscription prevented the request.
+Late, missing, duplicate or wrong-peer completions, mismatched IDs,
+duplicate indices and a missing request reply withheld acceptance.
+The server could still hold all three units. One delivered unregister
+for this registration cleared outstanding units, including after a
+failed release. When unregister was lost or omitted, a matched transport
+disconnect invoked subscription cancellation at `0x15978`, the server
+closure at `0x20244` and manager cleanup at `0x1c86c` and `0x12680`
+(`libresource_mgr.so.1.0.0`, `241500b9b1ad`). An unrelated disconnect
+left the grant intact. With neither unregister nor server-side loss
+delivery, all three remained allocated despite an empty local call map.
+Local cancellation transport was modeled and did not itself deliver
+a remote cancellation. These results apply before connecting a display.
+
+**Candidate and limits.** The [saved permission replies](../device-tests/c1-journal.md#sub0-resource-client-permissions)
+(`media.json`, `example.json`, `callbackPattern.json`, line 1) share
+`private` for the exact `/getActivePipelines` method and the client,
+and for the reverse `/acquireComplete` call. Actual access is unknown.
+The guest supplied pre-bound method tables, transport and identities,
+group masks, message storage, JSON extraction and serialization, timing,
+pool setup and a missing managed-pipeline lookup. Inventory ran directly
+on the saved server. The ARM callback is a separate offline fixture.
+The [earlier 0.1.4 app](../device-tests/c1-journal.md#sub0-registration-014-launch)
+contains no acquisition or inbound handler. No live scaler grant,
+failure recovery, MAIN picture continuity or simultaneous HDMI playback
+has been demonstrated by this work.
+
+### SUB0 Resource client verification
+
+**Verified offline, 2026-12-19, OLED55C14LB 03.53.45 reference.**
+The [0.1.5 controller](../../native/phase2-hdmi-sub0/ls2.h#L215)
+uses the registration exchange proven on the C1 in 0.1.4. One private
+client binds only [`/acquireComplete`](../../native/phase2-hdmi-sub0/ls2.h#L45)
+and accepts it once, during the request, from the media service and the
+same unique sender that registered the current ID. It performs no
+operations on behalf of the caller. The callback validates the payload
+and records the result for the foreground thread.
+
+The [resource checks](../../native/phase2-hdmi-sub0/session.cpp#L108)
+compare each MAIN index and owner against the initial sample. A second
+sample must agree before one non-evicting `tryAcquire`. Both require
+one empty row for this registration and no other SUB holder. The two
+responses can arrive in either order. The completion needs three unique
+SUB indices 0, 1, 2 with quantity one each. The inventory independently
+needs the same three indices on that ID. A fixed full release then needs
+a positive reply and an empty row **before** unregister. A matching
+removal reply and subsequent absence are separate checks. No request
+can select another resource, ID or quantity from a notification.
+
+**Saved firmware check.** The private `wire.py` used both command bodies
+asserted by the [host test](../../tests/host/hdmi_sub0_resource_test.cpp)
+with the replay's fresh ID. The [saved media and allocator handlers](#direct-sub-grant-and-independent-release-check)
+accepted the encoded arrays, including ascending release order after a
+descending grant. Five inventory replies showed empty, empty, held,
+empty and absent. The other client's MAIN[0] remained allocated with
+zero writes to the watched fields. The host entry path consumed those
+re-serialized replies and the grant with a substituted fixture ID. This
+tested the new parser against saved service output. The transport,
+identity, timing and SDL were modeled. The packaged ARM executable
+was ABI-checked in this offline phase. [Build and receipts](../build.md#sub0-resource-015)
+
+**[C1 installation check, 2026-12-20](../device-tests/c1-journal.md#sub0-resource-015-installation).**
+The generated role allows the resource name. Both the underscore
+pattern and matching example shared `private` on all six exact outbound
+paths including inventory, and on the reverse completion path. The app
+was stopped throughout the check.
+
+**[Verified on C1 during one 0.1.5 launch](../device-tests/c1-journal.md#sub0-resource-015-launch).**
+The fresh direct client received both subscription replies, the request
+reply and a matching inbound completion. The [transaction](../../native/phase2-hdmi-sub0/ls2.h#L215)
+and [inventory parser](../../native/phase2-hdmi-sub0/session.cpp#L139)
+validated empty, empty, all three SUB indices, empty and absent on the
+current ID. The fourth sample preceded unregister. This independently
+distinguishes explicit release from reclamation during unregister.
+The MAIN index-to-owner map compared equal at all five reads. The
+receipt omits the map and delivery order of the two grant messages.
+It cannot establish that MAIN was free, that HDMI 4 held MAIN, or that
+ownership remained continuous between reads.
+
+**Recovery limits.** After a known registration the client attempts
+one unregister while connected, even after cancellation, missing
+completion, failed inventory or rejected release. It keeps the
+subscription until the removal checks finish. Missing release evidence
+still fails if unregister later reclaims the units. Disconnect or
+failed cleanup remains unresolved. A hard timeout can prevent explicit
+cleanup. The [earlier loss replay](#client-loss-before-grant-delivery)
+depends on server-side delivery. Device failure recovery, a sustained
+grant during display use and physical HDMI operation remain unverified.
+
+### Direct ownership through inset teardown
+
+**Verified offline, OLED55C14LB 03.53.45, 2026-12-20.** The
+[picture lab](../build.md#direct-picture-lab) now uses the same direct
+resource protocol as [0.1.5 on C1](../device-tests/c1-journal.md#sub0-resource-015-launch).
+Only the resource-only package has demonstrated acquisition on the TV.
+
+1. The [private resource client](../../native/phase2-hdmi-sub0/ls2.h#L215-L309)
+   keeps one subscription. Two agreeing inventories must also show no
+   MAIN owner. The [display session](../../native/phase2-hdmi-sub0/session.cpp#L224-L280)
+   requires vacant MAIN and SUB0 and uses the new grant ID as context.
+   The [public dispatcher](../../native/phase2-hdmi-sub0/main.cpp#L49-L71)
+   checks handle, response token, service and stable sender. There is
+   no resource wrapper, observer or AV proxy in this path.
+2. The normal replay counted 20 media inventories. Two preceded acquisition.
+   Sixteen showed SUB indices 0, 1 and 2 under the same ID through display
+   unregister. These included checks around both updates, eight 750 ms
+   observation steps and teardown. The SUB0 display checks matched this
+   app, context, HDMI and selector 3. No monitored MAIN writes. The
+   [original inset geometry](#hdmi-1-on-sub0-with-main-free) and unmute
+   request recurred. A separate timed host run measured 6,132 ms from
+   the first held inventory to the disconnect response. Sampling cannot
+   exclude ownership changes between reads.
+3. The app issued the first and only explicit disconnect. The saved
+   handler returned true and the lower video layer (VAL) cleared its
+   SUB flag. The app requires fresh vacant status after that reply and
+   again before display unregister. In `videooutput.elf` (`e3f86a398e68`),
+   `VideoService::doUnregister` at `0x6805c` reached the scaler handler
+   at `0x3e92c` and mute unregister at `0x34c8c`. The inner numeric
+   result was zero at `0x3e9ba`. With modeled translation at `0x682d0`,
+   the outer handler removed the client at `0x683f8` and produced Boolean
+   success at `0x6848c`.
+4. Only after another vacant display read and held inventory did normal
+   release run. The two remaining reads showed the same empty registration,
+   then no pipelines after media unregister. The [parser](../../native/phase2-hdmi-sub0/session.cpp#L139-L155)
+   accepts the saved five-field `pipeline empty` success object only at
+   final removal with no baseline MAIN owner. It cannot certify release
+   of a still-registered client.
+
+| Injected condition | Observed app decision and replay state |
+|---|---|
+| Back at first interval or missing connect reply with exact ownership visible | One disconnect and verified cleanup. Exit 26 or 86 respectively. |
+| Disconnect never delivered / delivered but reply lost | Exit 85 in both. VAL remained set only for non-delivery. A delayed request was not simulated here. |
+| Source reset rejected | Error 20, service inactive, context retained, VAL still set. Exit 85. |
+| Display unregister reply missing | VAL clear and client removed in the guest. The app withheld release, exit 85. |
+| Media release or removal reply lost | Server cleared the allocation. The app still failed with 83 or 79 respectively. |
+| Client lost three seconds into the interval | All units reclaimed on media transport loss while VAL was still set. No app disconnect. |
+
+**Unsafe to test on TV.** On unresolved presentation, [exit 85](../../native/phase2-hdmi-sub0/main.cpp#L317-L325)
+skips explicit release, media unregister and subscription cancellation.
+It terminates the process. This cannot keep the grant alive after
+transport loss. We separately exercised the saved display-side loss
+callback in both orders relative to media loss. In
+`VideoService::onClientIsDisconnected` (`0x6f728`) the registered context
+and SUB0 sink were recovered before `doDisconnect` at `0x6f840`. Execution
+continues to unregister at `0x6f85e` without testing that reply.
+
+| State before simulated loss | Display loss first | Media loss first |
+|---|---|---|
+| Active at three seconds or undelivered disconnect | VAL cleared while all three units were held. | A period with zero units and VAL connected preceded display cleanup. |
+| Rejected source reset | Error 68, successful unregister, VAL still connected when SUB freed. | SUB freed first. Same final residual connection. |
+| Disconnect succeeded but reply lost | Error 68, successful unregister, VAL already clear. | Same final state. |
+
+Thus 68 and successful removal cannot distinguish the two lower states.
+The [old wrapper shutdown](#who-owns-the-first-inset-disconnect) is absent.
+A service-side loss handler can still attempt another disconnect.
+Never use a blind retry or reconnect to clear this ambiguity.
+
+**Limits and evidence.** The [private runners and receipts](../build.md#direct-picture-lab)
+combine saved media and display handlers with synthetic transport. Host
+request bodies use one ID mapped to `pane1` and the fixture's short app
+label. The timed adapter consumes replay inventories and projected sink
+status. Both update replies, mute dispatch and processor returns are
+modeled. The loss test stepped the callback to its call sites and ran
+the two handlers separately with captured fields. It forced delivery
+and order. Actual watcher delivery, ordering on process death, HDMI lock
+and moving pixels remain unknown. The [lower replay](#sub0-source-and-reset-at-the-processor-mailbox)
+below narrows what a successful disconnect proves. No HDMI 4, receiver
+open, live bus or device test.
+
+#### SUB reassignment during client loss
+
+**Verified offline, OLED55C14LB 03.53.45, 2026-12-20.** The previous
+three-second loss case now includes a second synthetic media client.
+Its request for the same three SUB units entered the saved media server
+at `0x562b8`. The queue length became one. The original owner held
+all three units and the new row was empty. On media peer loss the
+[resource queue](#does-the-queue-close-hdmi-1-or-give-it-main-back)
+ran `0x2b2a0 → 0x2b2e2 → 0x28590`. The guest emitted a successful
+`acquireComplete` for the waiting ID with SUB indices 2, 1, 0. The
+new allocation matched and the queue emptied in both orders.
+
+| Simulated order | Old display at the instant of the new grant |
+|---|---|
+| Media disconnect first | Registered, SUB0 active and VAL connected. The later display callback cleared all three indicators. |
+| Display callback first | The original grant remained intact and the second request waited through display disconnect and unregister. All three indicators were clear before the grant changed hands. |
+
+No watched MAIN writes. The [two private reports](../build.md#sub0-buffer-replay)
+use the saved service handlers with a synthetic waiting client, transport
+and callback order. The new client made no display request. Actual service
+ordering, conflicting hardware use and the final buffer read remain
+unknown. The [processor replay](#sub0-buffer-use-and-close) is separate.
+
+#### Does SUB0 reject an occupied connection?
+
+**No early rejection in the saved service, OLED55C14LB 03.53.45,
+2026-12-20.** Immediately after the [queued grant](#sub-reassignment-during-client-loss)
+in each order, the new holder registered a distinct display context
+and requested HDMI 1 (port 3) on SUB0 once. Registration succeeded
+without changing the original records. The [private replay](../build.md#sub0-admission-replay)
+calls the saved service directly to isolate its behavior. MAIN stayed
+vacant with no watched writes in both runs.
+
+* **Media loss first.** The previous context still owned SUB0 and VAL
+  was connected. In `videooutput.elf` (SHA-256 prefix `e3f86a398e68`),
+  `doConnect` found the sink at `0x6fd5c`. Dual video was already on.
+  The connected byte at sink offset `0x20` selected the occupied branch
+  at `0x6fdc0–0x6fdc6`. The call at `0x702d0` entered
+  `doDisconnectVideo` at `0x65314` with that sink. The store at
+  `0x65328` wrote zero over zero at offset `0x68`. Execution stopped
+  **before** `0x65330` (`strh r5,[r4,#0x20]`). The old halfword was
+  1 and the pending value was 0. No watched value changed. No provider
+  disconnect (`0x65344`), new selection, mailbox message or connect
+  reply followed in this run. The eventual result is unknown.
+* **Display loss first.** The old context was gone and VAL was clear.
+  The vacant branch reached the provider at `0x6fdea` and sink update
+  at `0x6ff30`. The new context owned SUB0, VAL connected and the
+  service returned plane 45. The additional simulated mailbox request
+  was `0x52 [1,6,1,3,3]`.
+
+**Scope.** The public wrapper at `0x74c34–0x74c5c` passes the request
+to `doConnect` at `0x6f930` without a second occupancy check. The
+registration wrapper at `0x6a37c` conditionally calls `ClientStatus::add`
+then reaches `doRegister` at `0x6a3a2` without checking a watcher result.
+The watcher reads `context` at `0x6a1d8` and the sender service name at
+`0x6a214`. The status handler matches the service and passes the stored
+context to its callback at `0x66cb4–0x66ce2`. The lab uses a public
+[display handle](../../native/phase2-hdmi-sub0/main.cpp#L156) and a private
+[media handle](../../native/phase2-hdmi-sub0/ls2.h#L107). Registration
+alone does not establish delivery or order across those handles.
+
+**MultiView host checks.** [The client](../../native/phase2-hdmi-sub0/session.cpp#L224)
+checks vacancy after the grant and again after display registration.
+In [two tests](../../tests/host/hdmi_sub0_test.cpp), seeing another
+owner at the first check caused no display writes and normal lease
+cleanup (86). Persistent occupancy at the second check left registration
+as the only display write and cleanup unresolved (85). Neither attempted
+connect. A different owner can still appear between status and connect.
+Actual callback order, physical release and moving pixels remain unknown.
+
+#### Does reassignment wait for display cleanup?
+
+**No dependency in the saved media loss path, OLED55C14LB 03.53.45,
+2026-12-20.** The [instrumented grant replay](../build.md#sub0-loss-callback-order)
+stopped at the new grant with the old display client registered, SUB0
+active and VAL connected. No display instruction ran during media loss.
+There were no watched MAIN writes. The guest supplies private peer loss.
+Whether that event arrives first on the C1 remains unknown.
+
+* **Display.** The [public app name](../../native/phase2-hdmi-sub0/main.cpp#L156)
+  and [private media name](../../native/phase2-hdmi-sub0/ls2.h#L94)
+  have separate [name-based transport lookups](#can-the-app-create-its-own-resource-client).
+  In `videooutput.elf` (`e3f86a398e68`), initialization binds the loss
+  callback at `0x6acbc–0x6ad1a`. The [registration watcher](#does-sub0-reject-an-occupied-connection)
+  passes the sender service name to `LSRegisterServerStatusEx` at
+  `0x69db2`. LS2 (`e731f7ab993d`) calls the bus's
+  `signal/registerServerStatus` at `0x1084a`. The reply handler reads
+  `serviceName` and `connected` at `0xcff4–0xd088`. Connected skips
+  cleanup at `0x66c8a` in videooutput. A matching down event can reach
+  disconnect and unregister at `0x6f840/0x6f85e`. This leg was traced
+  statically. Actual registration and delivery remain unverified.
+* **Media.** With the initial connected notification already consumed,
+  [private subscription loss](#client-loss-before-grant-delivery) ran
+  LS2 `0xfb74 → 0xfbce → 0x15d7c → 0x15978`, connector `ade285c32b1e`
+  at `0x8ef4 → 0x8f46` and server `1f3a45553139` at `0x2026e`.
+  Manager `241500b9b1ad` ran unregister, reset and pool release at
+  `0x1c86c → 0x1c290 → 0x12680`. The server's release callback at
+  `0x298c4 → 0x291b4 → 0x294c4` woke the queue at `0x2b2a0`.
+  The waiter reentered `0x28590`. The server sent its successful
+  three-unit completion at `0x2099e` **before** unregister returned
+  to `0x20270` and before app-life removal at `0x2027a`. This captures
+  the send to modeled transport. Delivery to a real client is unknown.
+
+**Alternative owners checked.** The display service's own resource
+client acquires and releases one `VT_CAPTURE` unit at `0x44af6–0x44b1a`
+and `0x43010–0x4302a` (literal `0x7d37c`). The separate
+`doOccupySubScaler` skips nonzero window IDs at `0x64a34–0x64a3e`.
+Starfish (`344afde92a52`, slots `0x40ec8/0x40ecc`) routes that setting
+through V4L2 control `0x982910` at `0x15476–0x1548e/0x1550c–0x15530`.
+Kernel `10adace3603b` reads a cached word at `0x66b830–0x66b850`.
+The setter can request a window 1 reset at `0x66b884–0x66b8bc`.
+Neither path establishes ownership of the three media units. Never
+use the setter as a probe. The [AV wrapper](#cleanup-controls) released
+its units even after failed display cleanup. Neither candidate protects
+the inset on loss. Keep the direct route **unsafe_to_test**.
+
+### Video child ownership on parent loss
+
+**Verified offline, OLED55C14LB 03.53.45, 2026-12-20.** A separate
+media peer retained all three units when its parent disappeared.
+Losing the child itself freed them with the old SUB0 still connected.
+The [two private runs](../build.md#sub0-child-ownership) used the
+registration and grant from the wrapper's `parent` control above on a
+fresh server with MAIN free. The media server associated child `inset`
+with parent `pane1` (owner reply and record +332). Both had separate
+synthetic senders and subscriptions. The saved display service registered
+`pane1` and connected HDMI selector 3 to SUB0. A third media client
+queued for the same three units at server `0x562b8`. It never connected
+a display. Neither run wrote the watched MAIN state.
+
+| Branch and observation | SUB units 2, 1, 0 | Display service and VAL |
+|---|---|---|
+| Both runs before teardown | Child holds all three, waiter queued | Active for pane1 |
+| Ordered disconnect replied true | Child still holds all three, waiter queued | Inactive, owner cleared |
+| Explicit release then display unregister | Waiter granted all three at release | Remained inactive |
+| Parent lost instead | Child's owner field emptied, grant unchanged, waiter queued | Active for pane1 |
+| Child then lost | Waiter granted all three during child removal | Still active for pane1 |
+
+The ordered control supplied the [recorded connector requests](#cleanup-controls)
+including the original six-entry release at server `0x584a8`. The loss
+branch ran the [media loss handler](#does-reassignment-wait-for-display-cleanup)
+once per peer. Only child removal reached pool release `0x12680`.
+We stopped at the outgoing completion for the waiter. There was no
+display-loss dispatch, independent process, app exit, receiver or pixel
+data in this fixture. A peer can outlive its parent in the server's
+records. The real lifetime of the video child remains **unknown**.
+
+#### Can a stock HDMI close reach the video stop?
+
+**Candidate, static trace only.** These are conditional paths in saved
+images (SHA-256 prefixes). The replay above did not join the two services.
+
+1. In DVB `utp-dvb.elf` (`745ff06f5eef`), external open can add a
+   service monitor at `0x5628f6`. On service disconnect the monitor looks
+   up broadcast IDs at `0x4ff25c` and calls `closeBroadcast` at
+   `0x4ff31a`. The `external.` test leads to `TVExternalManager::close`
+   at `0x4ff3ec–0x4ff408`. Its nonvirtual path builds a call with
+   `pipelineId`, `extinputs` and `close` at `0x5c4e1c/0x5c4e8c/0x5c4ed4`,
+   queues it at `0x5c4f5c` and runs the chain at `0x5c5076`.
+   Subscription cancellation at `0x564b86` is a different entry point.
+2. On the receiving side, `extinput-integration.elf` (`4caec3536b68`)
+   calls `HdmiService::_close` at `0x5a46a`. After service lookup and
+   the watcher cast (`0x59bf0/0x59c10`), the valid path calls slot
+   +0x28 at `0x59f3e` before removing the service at `0x59f4a`.
+   In `libextinput-service.so.1.0.0` (`7e497c76c377`) the HDMI watcher
+   table at `0xc9a70` resolves this to `Watcher::release`. It can call
+   `PipelineBase::unload` on its pipeline at `0x966d2–0x966d6`.
+3. In `libgibb-pipeline.so.1.0.0` (`98c22261bab5`), unload enters
+   `0x18144` at `0x1898c`. Slot +0x1c at `0x183cc` precedes manager
+   unload at `0x18452` on success. For a WatchPipeline the external
+   library's entry `0xc8f40` selects `0x692c0`. After element lookup,
+   controller slot +0xc at `0x6966e` resolves for HDMI at `0xc8d94`
+   to `ElementController::unload`. Its loop and the targeted
+   `stopVideoSink` path both call `doStop` with false (`0x60612` and
+   `0x61d72`). The started check is at `0x6039c`, base stop at `0x60250`.
+4. In `libelement-base.so.1.0.0` (`951ffed42164`), a shared element
+   with a false status update skips plug-in stop (`0x18b40–0x18b56`).
+   Otherwise slot +0x1c at `0x18b7e` selects `VideoSink::_stop` for
+   `video-sink.elf` (`61fcee10303e`, table entry `0x23b34`).
+   With a proxy present, `0x911e–0x9126` requests render-ready false.
+   The caller discards the result and sets return value zero at `0x913a`.
+   This reaches the same AV proxy method as wrapper `0x3abe`, which
+   forwards to the connector at proxy `0x5f68`. The ordered control
+   explicitly drained the queued disconnect. Stop success alone proves
+   neither that drain nor physical buffer retirement.
+
+The direct lab has no UTP open. No evidence connects its app loss to this
+monitor. Stock HDMI also lacks a [verified early SUB selector](#can-the-app-select-sub0-directly-on-the-video-child).
+Keep the picture route **unsafe_to_test**.
+
+#### Which HDMI pipeline does the service monitor close?
+
+**Verified offline through the unload request, OLED55C14LB 03.53.45,
+2026-12-20.** The [monitor replay](../build.md#hdmi-service-monitor-replay)
+matched the caller to the correct HDMI watcher and its pipeline.
+**Unknown** whether that pipeline's video sink completes display
+disconnect before scaler release. `Watcher::release` starts teardown.
+Its name does not signify a media grant being returned.
+
+The fixture contained two synthetic external HDMI sessions. The target
+was second in session order. The other caller had a distinct session,
+pipeline and watcher, with both watchers in the same lookup bucket.
+The guest verified both mappings before the close.
+
+| Observation | Result |
+|---|---|
+| Successful provider replies | The saved open callbacks stored pipeA for sessionZ and pipeB for sessionB. Both session locks cleared at open completion. |
+| Monitor for callerA | The connected event produced no close. The disconnected event matched exactly one session, sessionZ. |
+| Outgoing player call | HDMI, close, `{"pipelineId":"pipeA"}`. The host transferred the observed payload to the saved HDMI parser. |
+| Backend dispatch | The parser and service lookup selected pipeA. Only watcher A entered release before the stop point. |
+| Call into pipeline unload | Watcher A supplied its own pipeline pointer, reason `release`, video purpose 32 and pipeA in both the parameter record and JSON. |
+
+**Identity checks.** In DVB `utp-dvb.elf` (`745ff06f5eef`), static
+inspection links the open sender at `0x562584–0x56258a` to the manager
+argument at `0x56272a–0x562760` and monitor at `0x5628e0–0x5628f6`.
+The fresh path stores it at resource +0x40 (`0x5c4122–0x5c4130`).
+The replay started with modeled session rows and provider responses.
+It ran `onOpen` through the pipeline ID assignment at `0x5c7476–0x5c750e`
+and `onOpenDone` through unlock at `0x5c7822`. Monitor add at
+`0x4fef4c` requested status for callerA at `0x4fec38`. Both modeled
+events entered the registered callback at `0x4fedfc`. On disconnect
+`getServiceBroadcastIds` compared +0x40 and appended matching keys
+(`0x61b8a6–0x61b8f2`). The caller supplied an empty source filter.
+Multiple matching sessions could therefore be considered. The monitor
+does not identify a single pane among sessions belonging to one caller.
+
+The [close path above](#can-a-stock-hdmi-close-reach-the-video-stop)
+resolved sessionZ through `toTVPlayerId` at `0x5c4dfc`, looking up the
+session and its `extinputs` resource at `0x638264/0x63826e`. We observed
+the constructed request at `TVPlayer::call` (`0x5d081c`). After modeled
+transport, `extinput-integration.elf` (`4caec3536b68`) parsed the ID
+at `0x5a320–0x5a334` and passed it to `_close` at `0x5a46a`.
+`libextinput-service.so.1.0.0` (`7e497c76c377`) ran the service lookup
+at `0x7b05c` and watcher release at `0x96424`. The watcher built the
+ID from its own +8 field at `0x96602–0x9661a` and dispatched unload
+on its +0x28 pipeline at `0x966d2–0x966d6`. The video purpose follows
+the saved HDMI configuration at `0x85bbc/0x85bfa`.
+
+**Stop point.** No video element from a matching load was available.
+In `libgibb-pipeline.so.1.0.0` (`98c22261bab5`), `PipelineManager::load`
+calls `createElementList` at `0x25434`. For a new purpose it assigns
+the element/resource vector at `0x254ac–0x254b8 → 0x25bae–0x25bbe`.
+The map is at pipeline +0xf4 (`0x15388`). The getter used by unload
+looks up that purpose at `0x19416–0x19438`. The replay stopped at
+the unload call before executing GIBB. The saved HDMI 1 capture filter
+(`c1-stock-hdmi1-monitor-20261121-001/monitor.cjs`, `906a1e4a1a7a`,
+lines 26–35) omitted close, disconnect and release. It cannot supply
+the missing order. No real service delivery, sink, MAIN idle state,
+SUB grant, pixels or TV behavior were tested. The direct lab has no
+monitored external session and remains **unsafe_to_test**.
+
+#### Does GIBB stop the sink it loaded?
+
+**Yes in the partial offline replay, OLED55C14LB 03.53.45, 2026-12-20.**
+The [two runs](../build.md#gibb-video-sink-replay) each followed one
+factory-created object through the video purpose map and back to stop.
+Both stopped at a TV resource manager (TVRM) query with a disconnect
+pending. Neither reached a display reply or a media scaler release.
+The stock normal window requested **MAIN**. This control establishes
+object identity only. SUB0 playback with MAIN idle remains **unknown**.
+
+**Creation and lookup.** Offsets are relative to the saved images
+[identified above](#can-a-stock-hdmi-close-reach-the-video-stop).
+
+1. The external service constructed a named WatchPipeline and HDMI
+   controller (`0x67ebc`, `0x6821c/0x6823a`, controller table `0xc8d88`).
+   GIBB ran `PipelineBase::load` at `0x16510 → 0x15f00`. At the manager
+   call (`0x1604a`) the fixture ran only the stock creation and open
+   segment (`0x253e2–0x255ca`), then returned modeled manager success.
+   The loader continued through `0x16104` and `0x163d2`.
+2. The fixture supplied the HDMI `video-sink` name from
+   `elementList.json` (`a091e7ab53a4`, `partialElementList`) as the
+   sole configuration entry. GIBB called the factory at `0x25434`
+   through `0x1eb34 → 0x1ecd6 → 0x1e2f2`. With modeled registry and
+   symbol lookup, element base `0x2a944/0x2aa2a` invoked the saved
+   plug-in's `createPlugin` at `0x976c` and constructor at `0x9200`.
+3. The constructor address for the object matched the pointer in the
+   factory result (`0x25438`), the open call (`0x255c0`) and the only
+   object returned by GIBB's purpose-32 getter (`0x193f0`) after load.
+   GIBB populated the map at pipeline +0xf4 via `0x254ac–0x254b8`
+   and `0x25bae–0x25bbe`. The sink table was `0x23b18` and its open
+   state was `0x11` with ID `pipeA` at +452. No sink pointer was
+   inserted into the map by the fixture.
+
+**Start and stop.** The sink created a proxy for a modeled normal
+window (`0xa840 → 0xaf20/0xb07e`). Controller `doStart` at `0x5fb4c`
+reached base `0x189b0` and sink `0x992c`. The linked control supplied
+only `video-hdmi` and `elementPortHw=3` at the upstream lookup.
+The sink read the port at `0x9cc6` and selected MAIN at
+`0x9b8e–0x9bae`. Neither control supplied a sink role.
+
+| Upstream information | Start return / status | Ready true then false on the same proxy |
+|---|---|---|
+| Modeled HDMI 1 | 0 / `0x31` | HDMI, MAIN, pipeA, sourcePort 3 |
+| No upstream element | −1 / `0x30` | HDMI, MAIN, pipeA, sourcePort 0 |
+
+The [monitor](#which-hdmi-pipeline-does-the-service-monitor-close)
+matched sessionZ to pipeA. The modeled backend watcher referenced the
+loaded pipeline. GIBB entered unload at `0x1895c`, passed the state
+check at `0x182bc` and dispatched at `0x183cc`. WatchPipeline looked
+up the purpose at `0x6964e` and called the HDMI controller at `0x6966e`.
+The started check (`0x6039c → 0x5e350–0x5e366`) allowed both statuses.
+Base stop (`0x18af8`) and sink stop (`0x8f7c`) received the original
+object in each run. **A stop can follow a failed start.**
+
+**Completion remains unknown.** At sink `0x9126` the same AV proxy
+(`bcbd9740e258`, `0x5f14/0x5f6c`) accepted ready false. The connector
+(`c7cffeb1437f`, `0x1705c`) submitted [disconnect](#firmware-references-and-limits)
+at `0x1ce48` to a modeled scheduler. No worker was dispatched.
+GIBB continued at `0x18452 → 0x238b0` and called
+`PipelineTvrmConnector::getResourceToRelease` at `0x23a72 → 0x29688`.
+At `0x29774` the arguments included pipeA, input `0x006` and purpose
+`0x20`. We stopped before the reply. This lookup establishes no
+ordering between a display acknowledgment and media SUB_SCALER release.
+
+Pipeline input metadata, session associations, transport, registration
+and ownership replies were modeled. Neither run acquired a receiver or
+scaler, established a display connection, or produced pixels. The
+direct lab has no monitored HDMI session. This path supplies no safety
+guarantee for the lab on client loss. **Unsafe to test on TV.**
+
+### SUB0 source and reset at the processor mailbox
+
+**Verified offline, OLED55C14LB 03.53.45, 2026-12-20.** With MAIN free,
+the saved host driver issued the same HDMI 1 selection with or without
+receiver lock. On reset it could report success to the video abstraction
+layer (VAL) even when the source reset message never reached the mailbox.
+The [app's normal teardown](#direct-ownership-through-inset-teardown)
+verifies ordering at the service boundary. It cannot certify processor
+completion.
+
+#### HDMI 1 with no prior MAIN select
+
+We combined the [receiver loop](#does-hdmi-1-produce-fresh-timing-for-sub0)
+and [O20 selector](#display-and-receiver-checks) in one ARM64 guest.
+The ARM Starfish provider (`344afde92a52`, `0x1e89c`, `0x1ea7c`) opened
+and reset only SUB0. Window and mode returns were simulated. Source
+calls continued through the kernel's own dispatch, queue, mailbox copy
+and wake routine. No HDMI input plug-in select, MAIN session or scaler
+grant was supplied. Both port activation flags stayed zero.
+
+| Port 3 fixture | Width reads in 28 scans | SUB0 timing after selection | Source request and VAL connect |
+|---|---:|---|---|
+| Powered with lock and clock | 28 | 1920 × 1080 | `0x52 [1,6,1,3,3]`, success |
+| Powered without lock and clock | 0 | 0 × 0 | Identical, success |
+| No simulated 5 V | 0 | 0 × 0 | Identical, success |
+
+Selection followed scan 26. The poll followed scan 28. No monitored
+receiver-row reads occurred during either source operation. The periodic
+poll reads those rows separately. No writes reached the watched MAIN
+descriptor, port or type records. The MAIN selector bits stayed at their
+initial sentinel. This guest supplies link state. The later
+[Home observation](#passive-hdmi-1-timing-on-home) verified fresh timing
+with a receiver already allocated. Cold startup remains unknown.
+
+#### Why a successful reset is insufficient
+
+The source-reset portion sent `0x52 [1,0,1,0,0]` and then `0x68 [1,0,0,0,0,0,0,0]`.
+The [extended replay](#o20-inset-processing) also covers the preceding mode calls.
+The second return overwrites the first. These are processor messages
+inside one request. The app issued no retry. Each powered fixture gave
+the same results. Faults below were induced in the saved transport,
+without substituting the return of `vsc_set_input`.
+
+| Reset condition | 0x52 / 0x68 return | VAL evidence |
+|---|---|---|
+| Both mailbox waits signaled | 0 / 0 | Success, connected flag clear |
+| First message allocation failed | −5 / 0 | Success, flag clear. Only 0x68 reached the mailbox. |
+| Second allocation failed | 0 / −5 | Failure, flag set. Only 0x52 reached the mailbox. |
+| Both allocations failed or queue full | −5 / −5 | Failure, flag set. Neither reached the mailbox. |
+| Deferred dispatch | 0 / 0 | Success, flag clear. Both queued locally. Later delivery untested. |
+| First wait expired, next wait signaled | 0 / 0 | Success, flag clear. The second send waited for the occupied mailbox. |
+| Final wait expired | 0 / 0 | Success, flag clear while the guest still had 36 bytes pending. |
+
+In every reset case the host descriptor, type and port cleared while
+the O20 selector still held 3. Conversely, failing the initial select
+allocation returned −5 and VAL stayed disconnected, yet the descriptor
+was `[3,3,1]`, the selector was 3 and the locked fixture still returned
+1920 × 1080. The caches and timing are insufficient to establish delivery.
+Whether 0x68 independently disables the physical output is **unknown**.
+The reset tests do not demonstrate a residual picture on hardware.
+
+**Saved `kernel.Image` offsets** (SHA-256 prefix `10adace3603b`)
+
+| Path | Evidence |
+|---|---|
+| Source | `0x66a0c0 → 0x6407a0 → 0x63f9d0`. Failure logs at `0x66a1c4` then rejoins the descriptor copy at `0x66a0cc`. O20 mapping and type/port stores at `0x681610–0x681640` precede submission. |
+| SUB0 reset | `DE_IO_SetWinPortSrc` calls the HAL at `0x64908c`, sends 0x52 at `0x6490b0`, saves its result in w20, branches on source type zero and window 1 at `0x6490b8–0x6490c8`, then sends 0x68 and replaces w20 at `0x64927c–0x649280`. |
+| Transport | O20 binding `0x64e64c–0x64e684`. `ipc_hal_write` checks the dispatch flag at `0x64e254`. The deferred path queues at `0x64e384–0x64e3a8`. Immediate `DE_KIPC_SetData` at `0x650358` handles a null allocation at `0x6503c4 → 0x650514`. The full queue branch is `0x64f61c → 0x64f6c4`. |
+| Hardware boundary | `VIDEO_CPU_Send2MCU` at `0x64fd60` copies via `0x650024`, wakes via `0x6500a4 → 0x64efa8` and O20 writes at `0x67fe30–0x67fe34`. After a single modeled wait expired, the queue-empty path at `0x64fdcc → 0x64feec → 0x64ff00` returned zero. No real processor response was available. |
+
+**Original candidate, [rejected after tracing the read](#passive-hdmi-1-timing-on-home).** The `hdmi_status` table at
+`0xe533a8/0xe533b8` associates `hdmi.p3` with file operations
+`0xe57e48`. Open at `0x6fae48` selects `0x6fbca0`, which passes
+hardware port 3 through `0x6f7b80`. Above revision 0x249f,
+`HDMI21_HAL_Rx_PROC_ExternalInputStatus` calls the same stable timing
+getter at `0x752bb4 → 0x741590` and prints `timing_active_w` and
+`timing_active_h` at `0x752c28–0x752c4c`. The getter can change receiver
+state even when the caller requests only a report.
+
+**Reproduction.** Private folder `build/phase-2/c1-sub0-processor-20261220-001/`.
+From that folder `python -B matrix.py --record` created the exclusive
+receipt. `python -B matrix.py` reproduced all 19 cases exactly.
+`python -B probe.py unlocked first` isolates the masked failure.
+SHA-256 prefixes for `probe.py`, `matrix.py`, `results.json`, `slice.py`
+and REA `timing-fields.json` are `5d1be7334124`, `680db4f67e3b`,
+`3e268c5d67de`, `3c6120577a64` and `0edff75b17e4`. The guest reuses
+`rx.py`, `stable.py` and `route.py`. Revision 0x24b0, initialized tables,
+RAM-backed registers, lock, clock, allocation, synchronization and wake
+completion are modeled. No TV access, app, package or firmware change.
+
+**Regression checks passed.** With
+`$lab = 'build/phase-2/c1-sub0-picture-direct-20261220-001'`,
+`wsl -d Ubuntu --exec cmake --build "$lab/arm"` and
+`wsl -d Ubuntu --exec cmake --build "$lab/host"` succeeded.
+`wsl -d Ubuntu --exec ctest --test-dir "$lab/host" --output-on-failure`
+passed all four groups. `python -B "$lab/verify.py"` matched the original
+44-file manifest. `npm.cmd --offline run test:controls`,
+`npm.cmd --offline test`, `npm.cmd --offline run lint` and
+`git diff --check` passed.
+
+### Passive HDMI 1 timing on Home
+
+**OLED55C14LB 03.53.45, 2026-12-20. Verified offline** in the saved
+`kernel.Image` (SHA-256 prefix `10adace3603b`). [HDMI 1 maps to hardware
+port 3](#what-does-the-native-callers-fixed-port-5-select). The two status
+files have different handlers. Only the second is suitable for this test.
+
+**Unsafe to test as a passive read — `/proc/lgtv-driver/hdmi_status/hdmi.p3`.**
+The first reader above uses `single_open`, `seq_read` and `single_release`.
+Filtering stdout cannot prevent code inside its show callback from running.
+
+| Branch | Evidence from the saved code and ARM64 guest |
+|---|---|
+| PHY | At `0x752b38–48` the arguments include size 0x3fc, zero and one. The pointer at `0x230bb40` dispatches via `0x758ffc` to `0x779478` for the O20B0 fixture (`0x758d9c–a8`, `0x758e98–f58`, `0x758d68`). Zero in w2 skips the optional PHY checks at `0x779560–64`. In the guest five TOP readers sampled 0x10 and 0x90. Port 3 uses +0xa0 → `0x758410 → 0x757c30`, a mapped load at `0x757c6c`. |
+| Timing | Operation status and the stable getter run at `0x752b6c/0x752bb4`. Even the ordinary simulated 1080p input wrote the HDR result to receiver +0x72c and advanced +0xe4c (`0x741af0/0x741ccc`). The earlier receiver replay substituted the Dolby check. Here a synthetic matching metadata transition reached `0x741ae4 → 0x73aa90 → 0x73b090 → 0x73a690`. Both this case and ordinary SDR printed 1920 × 1080. Only the transition wrote LINK 0x700 and set the local mute bit at 0x428. |
+| Register dispatch | Port 3 +0xa8/+0xb0 bindings at `0x73822c–70` separate the writer (`0x758730 → 0x757f4c`) from the reader (`0x758690 → 0x757eb4`). The mute path calls both at `0x7627b8/0x7627d4`. This is a modeled state transition. There was no physical mute test. |
+| Rest of report | Packet getters at `0x752d08/0x752e60/0x752fec/0x753070`, variable refresh at `0x753418` and eight indirect LINK reads at `0x7537cc–848` run beyond the timing fields. The packet getter can also call the HDR setter when +0x103c is nonzero (`0x756d48 → 0x756f38`). The demonstrated stores already disqualify this reader. |
+
+**Qualified for a bounded observation — `/proc/lg/hdmi20/port3/status`
+and `isr`.** Directory creation at `0x5ff004–18`, `0x5fede0`,
+`0x6fddbc–cc` and `0x6fde2c–44`. Table entries `0xe52de8/0xe52e88`
+select `0xe545c0/0xe556a0`. Both use single-open sequence files. Their
+write handlers are outside the read path.
+
+- Status open `0x6fb4d8` selects `0x6fd828 → 0x6f8160 → 0x73cb10`.
+  This printer directly loads the published dimensions (+0x6dc/+0x6d0,
+  `0x73cecc–0x73cf08`, **row 14**) and PHY lock byte (+0xe86,
+  `0x73cfa4`). Row 9 uses the pending record. No stable getter or PHY
+  status provider. The unlocked control still printed the old size.
+- Eight +0xb0 reads at `0x73cbc4–0x73cc44` load SCDC status and
+  counters (0x588–0x5a4 on B0). The status check at `0x73d520 → 0x73a428`
+  uses the same reader for 0x2f4/0x2b8 when locked. The receiver itself
+  samples these banks (`0x74ee38–88`, `0x761880–a4`, `0x7517fc`,
+  `0x74fff4–0x750010`). See [LG archive](#what-does-lgs-public-o20-archive-show)
+  under `core/hdmi20/hdmi21_engine/`, `hdmi21_rx_snps_scdc.h:75–82,111–204`
+  and `hdmi21_rx_snps_hdcp.h:97,142`. No receiver stores, setup or
+  write callbacks on this path. The headers do not specify every
+  hardware counter's read semantics. No protection fields are exported.
+- IRQ open `0x6fb410` selects `0x6fcf90 → 0x6f7ea8 → 0x73d7d0`.
+  It prints 177 counters in RAM, starting at +0x89c. The AVI receive
+  interrupt increments +0xa50 (#109) and requests packet storage at
+  `0x75d3c8–e0`. The change counter (#82) has a separate path at
+  `0x75ce68–80`. Increases support receiver activity. A static counter
+  may be masked. Neither counts presented frames.
+
+**Verified on C1.** The stable dimensions followed both laptop changes,
+lock was set and the AVI receive count increased within each stage.
+The [input index mapping](#would-tvrm-displace-the-first-receiver)
+is consistent with an existing HDMI 1 allocation during change and
+restore. Media input index 0 and receiver hardware port 3 belong to
+different numbering schemes. No receiver ownership transfer was tested.
+
+[Reproduction and hashes](../build.md#passive-hdmi-1-timing) ·
+[C1 observations](../device-tests/c1-journal.md#hdmi-1-timing-on-home)
+
+### Can window info confirm SUB0 release?
+
+**Insufficient.** Static review of the same C1 kernel identified the
+second reset message. The window 1 branch at `0x6490b8–c8` passes ID 1
+and 28 zero bytes to command 0x68 at `0x64924c–80`. This matches
+`DE_IO_SetWinInfo` at `0x642ed0–f0`. `DE_IO_GetWinInfo` sends 0x69
+and requests a 32-byte reply through a second callback
+(`0x643104–13c`, copy at `0x64317c/0x6431c8`). The corresponding
+[LG O20 header](#what-does-lgs-public-o20-archive-show)
+`include/de_kapi.h:289–290,458–459,3060–3069` describes a window ID,
+rotation, resize flag and three rectangles. It has no source attachment
+field. A cleared rectangle can coexist with a selected source in the
+[isolated processor test](#o20-inset-processing). No TV command was issued.
+
+**Candidate for an independent blanking check.** In
+`PE_INF_O20_CheckSclInfo`, `0x881330–58` selects `gPE_VCP_DISP_O20`.
+At `0x881388–9c` the driver samples +0x204 and stores bits 3 and 7
+separately. The same archive's `chip/o20/pe/reg/pe_vcp_reg_o20a0.h:936–944,2115,2198`
+labels these W0 and W1 dark enables next to input selectors. The display
+block starts at 0x400 and the field is at 0x604. The embedded code below
+can swap the two windows. A dark window alone
+cannot justify returning the scaler. `PE_INF_O20_GetPathMonitor` at
+`0x8806f8` simply returns zero on this build.
+
+### O20 inset processing
+
+**Verified offline on saved OLED55C14LB 03.53.45 artifacts, 2026-12-20.**
+The embedded code has a path from the HDMI 1 request to the SUB scaler
+decision with MAIN idle. Even a record with no video frames can take
+that branch. A separate local mute can still suppress the window.
+[Private reproduction and limitations](../build.md#o20-display-processor).
+
+**Image identity is unknown on the running TV.** In kernel `10adace3603b`,
+`DE_FW_O20_DownloadFromHead` at `0x6847e0` checks boot options at
+`0x68487c–0x684938` for index 0. The table at `0x1883748` and the
+alternate symbol give two Xtensa candidates. The VSC loader also has
+a file route at `0x66748c → 0x663b70/0x663bbc` for
+`/var/firmware/pqefw%d.bin`. Offsets below are relative to each embedded
+image unless marked host. All addresses are offline evidence only.
+
+| Embedded image | Kernel offset / length | SHA-256 prefix | Dispatcher / row initialization |
+|---|---|---|---|
+| A, `gDeFirmwareInDDR_PAK_O20A0` | `0x1b71188 / 0x17d5d8` | `87f5f0cf1733` | `0xb9b1c / 0xbd530–0xbd6e6` |
+| B, `gDeFirmwareInDDR_PAK_O20A0_y20` | `0x19ffbc0 / 0x1715c4` | `4a7372e88c52` | `0xacc68 / 0xb4e39–0xb4f92` |
+
+#### From source selection to the scaler
+
+The [host replay](#sub0-source-and-reset-at-the-processor-mailbox) now
+includes the mode calls at kernel `0x66a6dc/0x66a6f0`. Sub mode
+(`0x63de14 → 0x64a194–1ac`) and multi-window
+(`0x63ece8 → 0x6433ec–3f8`) sent 0x5a and 0x0c with value 1 before
+0x52 selected `[1,6,1,3,3]`. Both images initialized five rows. Mode-on
+encountered a close on the initial unused path. The model stopped after
+the tag changes and dispatched the next command separately.
+
+In A/B, `MCU_DE_IO_SetWinPortSrc` at `0xb75c4/0xaad34` reached
+`PQE_TOP_Open` at `0xbcf5c/0xb493c`. After header validation and before
+hardware setup, the pending SUB row contained `0x01262010`, `0x00111112`
+and `0x00020001` at offsets 0, 4 and 0x10. The selected tag is 0x12,
+path 1. MAIN stayed disabled. The open slices stopped at
+`0xbcfcf/0xb49b1`. No physical open or successful completion is inferred.
+
+**Image A only.** These are separate instruction slices. The test
+supplied task entry and event posting, with no scheduler or pixel input.
+
+| Step | Evidence and control |
+|---|---|
+| Apply pending SUB | `IPP1_TASK` registration at `0x739b2–ca`, manager call at `0x7946c–6f`. From `0x988c`, the pending row at `0x3fffda78` passed through `0x993a → 0x1df1c` into current SUB at `0x3fffcd30`. Both a modeled PIC_END success and three misses at `0xbcae7` reached the header check at `0x99be`. Stop at `0x99c8`. Timing and waits were simulated. |
+| Select scaler branch | Resumed at `0x9b78` with that row. Path 1 called `0x91d8` at `0x9b9d`. The store at `0x9203` sets bit 18 at +0x30. Final word `0x41040`. Invoking `TASK_IPP1_PostEvent` directly (`0xa024 → 0x97cc → 0x1ae04`) posted the row to slot 3. The consumer at `0xaa38–67` checked the event, enabled bit, mask `0x1c0000` and header, reaching `0xaa6c`. Omitting configuration, suppressing the post, clearing slot 3 through `0xaf878` or disabling the row led to `0xaa61`. Reading the slot with `0x1af14(3,0)` retained it. A repeated pointer cannot count frames. |
+| Clear local mute | `0x794e5 → 0xbdb3c` compares +0x27c and +0x1c bits 16–21 at `0xbdc50–60` before clearing local mute at `0xbdc71`. With only the height field +0x9a set to 1080, the first passing synthetic pair was **16 and 11**. At 15/11 or 16/10 mute stayed 5. With height zero it took 16/41. Calling the actual increment helper `0xa080 → 0x16bbc` 16 times left the other field zero and mute set. These values depend on the fixture. They are neither frame counts observed on TV nor app thresholds. |
+
+The early hand-assembled 0x68 request returned −1 with unset panel limits
+at `0xb692d–56`. The follow-up below initializes the limits and uses the
+driver's region payload.
+
+#### What clears SUB0 mute with MAIN idle?
+
+**Verified offline, OLED55C14LB 03.53.45, image A, 2026-12-20.**
+There are two gates. The last AV mute owner must release the targeted
+window in the modeled service. Inside the processor, valid input checks
+and repeated IPP1 work then clear a separate local mute. The result is a
+candidate display path. It can pass without fresh pixels.
+[Reproduction and assumptions](../build.md#sub0-unmute-replay).
+
+**From the app to SUB unblank.** The following stages were replayed
+separately. The app replay captured only 0x52 on its original mailbox
+path through the two updates. It did not deliver the service call to
+the real mute manager.
+
+| Saved stage | Evidence |
+|---|---|
+| App and display service | [Window requests](../../native/phase2-hdmi-sub0/session.cpp#L261) set 1920 × 1080 progressive 60 Hz and (480, 270, 960, 540). The recorded mask pair went from 16/1 to 0/0. In `videooutput` (`e3f86a398e68`), see `0x34a20` for scaler port 1 registration and `0x34ef2` for the context's `setAvMute` videoMute off request. |
+| [AV manager](../device-tests/c1-journal.md#saved-av-mute-manager) | Target parsing at `0x22db4–0x22e04` accepts scaler ports 0/1, copied at `0x26088–8c`. `setAvMute` parses at `0x17162`, checks registration at `0x171c0` and calls `0x21400` at `0x1729c`. Replay starts at `0x21400` with modeled context, target and owners. Actual resource binding and other owners are unknown. |
+| Last owner | `0x214be → 0x26248 → 0x263ac → 0x259f4` removed the owner. The port at `0x25a94–9e → 0x2596c` selected SUB at `0x259ac`. At `0x2599e` ioctl `0xc008561c` carried `[0x980923,0]`. Another owner, missing context, absent target or already unmuted state each suppressed the call. A separate port 0 control targeted MAIN only. |
+| Host kernel | Passing the SUB control into `0x666788 → 0x666914 → 0x66aea0 → 0x63d99c → 0x6425e0` produced 0x1f `[1,0,8388736,0]`. No watched MAIN writes in the app replay. |
+
+**Timing and region.** The locked receiver fixture reached the periodic
+host path at `0x668f3c` and `0x669008–18 → 0x63fdfc → 0x643830 → 0x64397c–88`.
+The 100-byte 0x0d payload came from that simulated receiver. In A,
+`0xb9e42 → 0xb4bb8 → 0xb4c7a → 0xb43e4` wrote pending dimensions at
+`0xb445a/0xb446e`. Separately, host `0x661e18` used full-frame input
+and crop, zero rotation and the app rectangle. At `0x661fbc–d0 →
+0x6583b0 → 0x65b568` the 32-byte region for `0x40206139` was captured
+and supplied as 0x68 per `0x642ee4–f0`. After panel defaults at
+`0xbd230–300` supplied 3840 × 2160 bounds, both handlers returned zero.
+
+**The second field is sourceValid.** The diagnostic string at `0x164e2`
+names both fields. The following path ran without seeding either count,
+directly posting an event or setting the output dark bit in the harness.
+
+| Image A step | Observed branch |
+|---|---|
+| Wake | Interrupt status bit 1 unmasked at `0x20094–cd`. Pending SUB and rate checks at `0x202a9–0x20312 → 0x1f938` skipped the first pulse. Later 60 Hz pulses posted flag 0x10 to IPP1 at `0x79420`. Completion status bit 12 can post 0x20 at `0x20459–0x204e2`. The wait also checks PIC_END at `0x79334–46 → 0x8a160`. |
+| Measure | `0x99da → 0x16040 → 0x14fe8 → 0x14e98` used CVI index 2 from row bits 12–15. Modeled +0xc4 = 3255 yielded 60.00 Hz. At `0x151cd–fb` +0xc8 bits 14/13/12 supplied sync and data enable. Bit 15 was clear. At `0x14d42–60` the measured 480 × 1080 became 1920 × 1080, compared with +8 at `0x14dd9–0x14e95`. See [LG O20 archive](#what-does-lgs-public-o20-archive-show) `chip/o20/pe/reg/pe_cvi_reg_o20a0.h:321–329,580–609` for field names. |
+| Validate | After geometry checks at `0x16374–80`, failure clears validity at `0x1645b–69`. HDMI type 6 skips the type 7 timestamp comparison at `0x16479–0x164a1`. Success increments +0x1c bits 16–21 up to 63 at `0x164a1–bd`. Global blank can reset validity through `0x1e4f8–533 → 0x1d3d8 → 0x1d436–457`. |
+| Post | Buffer allocation at `0x9e30 → 0x1b8b0 → 0x1bfdd → 0x1b3e8` checks size at `0x1b5b8`. Slot 3 receives the row via `0xa024 → 0x97cc → 0x9821` before `0xa080 → 0x16bbc` increments picCnt at +0x27c. Twelve distinct records had counts 0–11, size 960 × 540 and origin (480, 270) at +0x224/+0x228. |
+| Display | At `0x794e5 → 0xbdb3c`, +0x24 bit 13 changes the thresholds (`0xbdbd4–ec`). This fixture required picCnt > 7 and sourceValid > 5 at `0xbdc58–60`. Both reached 8 on pulse 9. Local mute cleared at `0xbdc71`. The display slice `0xa82c → 0xaa38–6c → 0xaac2 → 0x19548` changed modeled W1 at `0xc900c604` from 0x98 to 0x18. SUB reason fell from 13 to zero. MAIN stayed disabled with slot 2 empty and reason 0x309 during display. |
+
+**Controls, 13 pulses each.** All input measurements, interrupts and
+buffer space are synthetic. Counts below describe processor work.
+
+| Change | Result |
+|---|---|
+| Vary the line count or hold measurements fixed | Both cleared on update 8 and ended at 12/12. The line count need not change. |
+| Withhold completion interrupt and clear PIC_END | First update reported −54. Mute still cleared on update 8. This rejects unmute as a completion test. |
+| Remove sync flags or supply 1280 × 720 against 1080p | Both reached picCnt 12 with validity zero. Stayed dark with reasons 0x8c and 0x76 respectively. |
+| Keep global blank or delay unblank until pulse 5 | Persistent blank held local reason 6 and W1 dark. Delayed unblank recovered and ended at 12/11. |
+| Omit the buffer pool | Allocation failed with −50. Local mute stayed set despite picCnt 12. |
+| Remove sync after pulse 9 | The next update reset validity and restored dark, reason 0x8c. |
+| Stop starts after pulse 9 or mask starts throughout | Stopping left the last 8/8 state untouched because neither task nor display slice ran again. Masking prevented any post. Actual hardware timeout behavior remains unknown. |
+
+**Observer screen.** Host `0x668e1c → 0x65a2d0` checks SUB active
+geometry. Revision 0x24b0 selects `0xc9014634` at `0x65a484–9c`,
+extracts two 13-bit dimensions at `0x65a378–88` and can use stored
+values at `0x65a390–b4`. `vsc_notifyactivevideowindow` at
+`0x6688d8–0x668998` logs a window ID and two rectangles (format
+`0x1377610`). No completion sequence or release acknowledgement there.
+The source status cases at `0x683190–0x6833bc` read stored fields or
+per-input measurements. None establishes SUB buffer retirement.
+
+#### What distinguishes blanking from removal?
+
+**Two conditional opportunities to close.** In the expanded host trace,
+disconnect sent 0x5a and 0x0c with value 0 *before* the 0x52/0x68 pair.
+Dropping only the reset 0x52 still produced success. Both earlier
+messages reached the simulated mailbox. In A/B the mode-off handlers
+at `0xb653c/0xaa038` tested pending +4 bits 12–15 at
+`0xb66ac/0xaa18c`. Path 1 called `PQE_TOP_Close(1)` at
+`0xb66a6/0xaa183`. Path 0 skipped it. The separate source reset called
+close at `0xb7743/0xaae7c`. Each positive slice changed both tags to
+0xfe and cleared both enabled bits in a fixture with matching current
+and pending headers. Stops at `0xbcc45/0xb4637` precede completion.
+The earlier masked error alone cannot establish that SUB remained attached.
+
+| Candidate observation | Why it cannot establish removal |
+|---|---|
+| Geometry | Isolating 0x68 (`0xb6704/0xaa1e8`) from both closes cleared pending +0x138 while tag 0x12 and enable remained. 0x69 (`0xb6e0c/0xaa57c`) returned identical seeded rectangles before and after the close slices with no intervening display update. |
+| Input mux | In `0xe640/0xd994`, tags 0x12 and 0xfe produced 0x20 and 0x43 at modeled `0xc901402c`. With option bit 15 at global +0x34 set, both gave 0x43. |
+| Physical dark bits, A | `0x19548` can swap W0/W1 using bit 25 at record +0x10 (`0x197b4–e2`). Selectors and dark bits share `0xc900c604` (`0x13ce4`, `0x94ca4`). SUB alone yielded 0x18 or 0x81 swapped. MAIN alone yielded 0x90. Blank, invalid geometry and null SUB all yielded 0x98 with MAIN absent. |
+| Logical SUB mute reason, A | `0x19426–6d` tests blank and geometry before pointer presence. In isolated clear-state fixtures, the upper half of `0xc900d8fc` (`0x19808–1e`) was 0 for enabled SUB, 0x309 for blank even with null SUB, 0x2bc after zero geometry and 0x378 for null SUB alone. A missing event can also leave the consumer without a row. |
+
+Host `0x67f71c–30` and `0x680178–19c` read the reason word. The VSC
+thread at `0x666d74/0x666dec–e20` tests for zero. The reviewed status
+path (`0x6358c8 → 0x66c460–c7d4`) reads host records at `0x215fba8`.
+No qualified passive interface for independent removal was identified.
+The picture trial remains **unsafe_to_test**. No TV access in this work.
+
+#### Can window 1 status confirm SUB0 removal?
+
+**No, saved OLED55C14LB 03.53.45 kernel, 2026-12-20.** The
+`g_de_win1_status` proc open handler at `0x635828` uses `single_open`
+with `print__g_de_win1_status_proc_fops` at `0x636058`. That printer
+passes window ID 1 to `_DE_WIN_PrintStatus` at `0x635f30`. Its three
+fields are input rectangle, output rectangle and low delay state.
+The format strings at `0x1367b28`, `0x1367b70` and `0x1367bb8`
+contain no source, attachment or final buffer read. The getters at
+`0x642700`, `0x642940` and `0x6463a0` dispatch through the driver's
+getter table. The output window can be zero while SUB remains attached
+in the [processor control](#what-distinguishes-blanking-from-removal).
+
+**Unsafe as a passive TV read.** Before each getter, the printer calls
+`DE_IO_Resume(1)` at `0x635f50`, `0x635f8c` and `0x635fd0`.
+The function writes 1 to the driver's resume flag at `0x214c278`
+(`0x641e90–0x641ea4`). This disqualifies the proc path under the
+[read-only rule](../safety.md#standing-read-only-permission). No TV read
+or hardware operation occurred. This printer cannot close the physical
+release gap. The source-status debug helper at `0x6395f8–0x639644`
+also calls `DE_IO_Resume(1)`. Its lower O20 getter at
+`0x683190` reads cached types and ports at `0x18831a8` and `0x2161d30`
+for selector 1 (`0x683260–0x68328c`). Selector 4 reads measurements
+through the pointer table at `0x2161cf0` (`0x6831c4–0x683248`). This path does not
+provide an independent attachment indicator.
+
+#### Can cached VSC status confirm attachment?
+
+**No, saved OLED55C14LB 03.53.45 kernel, 2026-12-20.**
+The VSC status printer at `0x6358c8` formats `connect_src` and
+`connect_index` at `0x6359a0–0x6359e0` from
+`vsc_get_dev_info` at `0x66c460`. Selector 1 reads the source word
+at +4 (`0x66c4e0–0x66c4f4`) and selector 2 reads the index byte at
++8 (`0x66c4fc–0x66c510`). Both read fields from the host window record based at
+`0x215fba8`. The earlier [source submission replay](#does-sub0-still-query-hdmi-1-after-main-takeover)
+found that `vsc_set_input` copies the descriptor at
+`0x66a0cc–0x66a0e4` even after failed submission. These fields
+describe stored state and cannot certify attachment or final buffer
+retirement. The [window status](#can-window-1-status-confirm-sub0-removal)
+and [processor dark state](#what-distinguishes-blanking-from-removal)
+also failed that criterion. No qualified independent passive
+attachment indicator surfaced in this bounded saved-driver review.
+No TV read occurred.
+
+#### SUB0 buffer use and close
+
+**Verified offline on OLED55C14LB 03.53.45 image A, 2026-12-20.**
+The processor stopped posting SUB events and reset the buffer descriptors
+on close. With blanking alone it kept cycling through three addresses
+behind a dark window. The [private matrix](../build.md#sub0-buffer-replay)
+ran past the previous open, close and display stops. MAIN remained
+disabled with no slot 2 event or slot 9 input to the display task.
+The running image, actual interrupt timing and physical buffer use are
+unknown. No TV access.
+
+**How the inset reaches the display reader.** The same host payloads
+now returned through open at `0xbd1fa`. The start interrupt mask was
+set on the initial mode change, then cleared by the open path at
+`0xbd181 → 0x18f60 → 0x894ed–0x89515`. With modeled input, record
+11, bank 1 at `0x3fff2564` received a pool base at `0x1b778`.
+IPP1 published slot 3 at `0x1ae3c`.
+
+The display interrupt is separate. At `0x21060–0x210be`, unmasked
+status bit 16 and VCP bit 0 led to flag 4 at `0x21141–51`.
+`VSD_TASK` took it at `0xac29–69` and with slot 9 empty called
+`0xaeb5 → 0xa82c`. With MAIN idle, `0xaa38–0xaa6c` checked slot 3.
+`PQE_GSC1_SetAddr` at `0xaa90 → 0x49f8 → 0x473c` selected a read
+index and `0x49d5 → 0x12090` wrote the address pair at
+`0x12d7e/0x12d8e` and repeated the second address at `0x12d9b`.
+
+| Simulated schedule for twelve input updates | Result |
+|---|---|
+| Saved field 120, one display pass per update | Mute cleared. Descriptor +0xc/+0x10 ended at 12/1. The three monitored display address words remained zero. |
+| Saved field 120, two passes per update | Ended at 12/12. Starting at update 3, the display selected the three pairs in order and repeated. The selected bases matched the descriptor entries at +0x3c/+0x40 with stride 0x28. |
+| Field set to 60 in guest memory only, one pass per update | Same address sequence and 12/12. The laptop input stayed at simulated 1080p60 in all cases. |
+
+At `0x488b–0x48aa`, a changed index with a nonzero previous count and
+a value above 60 at `0x3ffe2548` can update the remembered index and
+skip the read selection at `0x48ca–e5`. The second pass sees the same
+index. This explains the different results. Neither the panel schedule
+on the C1 nor moving pixel data was measured.
+
+**What close does.** From the two-pass case, the host reset sequence was
+mode off (0x5a), multi-window off (0x0c), source reset (0x52), zero
+region (0x68). Either close call reached `PQE_TOP_Close(1)` and
+returned at `0xbcf5a` in this fixture.
+
+1. `0xbcb83 → 0x18f60 → 0x894ed–0x89515` masked the input start.
+   The current and pending tags became 0xfe and both enables cleared.
+2. `0xbce24–53` initialized both banks of 11 and bank 1 of 8, 9 and 10.
+   `0xba090` cleared counters and allocation fields at `0xba0e9–10a`
+   and reset all 13 address pairs to the default `0x60000000` at
+   `0xba188–1e4`. The pool base and size remained configured.
+3. `0xbce58/5d/62 → 0xaf878` cleared slots 1, 3 and 5, including
+   the pointer at `0x3fffb9b4` via `0xaf89d`. The old row still had
+   its enable bit. A separately queued start survived the close. Its
+   task advanced picCnt to 13 but skipped the post at `0x97e6`.
+4. On the next display interrupt the empty slot selected `0xaa61`.
+   The dark bit changed at `0x94d01`. With mode off at `0xb6566`,
+   `0xaad1 → 0xac828 → 0x80fac` also set OSC1 clock gating bits
+   4 and 5 at `0x80ffe/0x81016`. The last programmed address words
+   persisted without new writes through three further input pulses.
+   No transfer or completion can be inferred from retained addresses.
+
+| Control from the active inset | Observed outcome |
+|---|---|
+| Blank alone versus blank then close | Both dark with SUB reason 0x309. Only the attached case continued rotating addresses. |
+| Omit both close messages but retain 0x0c and 0x68 | Same dark state and reason 0x2bc as full teardown. Allocation, posts and address rotation continued. This models omitted delivery and establishes no rate of occurrence. |
+| Omit only 0x52 or only 0x5a | Either remaining close reset the descriptor and stopped posts. Without mode off, OSC1 gating stayed clear. |
+| Clear slot 3 alone | The next display went dark, then input processing repopulated it and restored output. |
+| Mask the next display interrupt | Descriptor and event cleared while the old display state remained. |
+| Clear PIC_END just before close | Both close calls still returned. Neither read the tested PIC_END word at `0xc90141f4`. |
+
+**Host observation limit.** The display CPU interrupt write at
+`0xaad4 → 0x1ecb0` occurred for active, blank and closed states.
+The conditional `Close srcPath` log at `0xbcf34–55` precedes any
+subsequent display work. In kernel `10adace3603b`,
+`DE_REG_O20_GetMEMInfo` at `0x6844e8–0x684514` copies 176 bytes
+from host storage. The trace writers at `0x6451f8` and `0x67e1f0`
+store timestamped strings. Direct calls in `0x630000–0x68ffff`
+come from probe, firmware, suspend and resume code, including
+`0x663bac` and `0x67f348`. None of these observations confirms
+the last physical read for this SUB context. Stop at this boundary.
+The [client-loss ordering problem](#direct-ownership-through-inset-teardown)
+remains separate. **Unsafe to test on TV.**
+
 ### HDMI 1 on SUB0 with MAIN free
 
 **Verified offline on saved OLED55C14LB 03.53.45 code, 2026-12-17.**
@@ -2367,7 +3372,7 @@ getter returns client storage at `0x2330–0x2338`. TryAcquire allocates
 the response with malloc at `0x20a0` and copies it at `0x20b8`. The
 adapter copies the ID and frees only the returned response.
 
-**Candidate.** The [ARM lab adapter](../../native/phase2-hdmi-sub0/main.cpp)
+**Superseded by the [direct client](#direct-ownership-through-inset-teardown).** The original ARM lab
 uses the SDK C resource client to register a media pipeline and try for
 three SUB units without eviction. No AV proxy wrapper or MAIN switch.
 The [earlier manager replay](#can-multiview-hold-a-secondary-scaler-for-an-hdmi-1-inset)
@@ -3142,6 +4147,81 @@ Trace anchors in the saved `libcbe.so` with SHA-256 starting `2eb542f9011c` are
 `0x3b3e00c` for MIME parsing, `0x328d97a` and `0x328d9d6–0x328da94` for HDMI
 payload and request construction, `0x32965dc–0x3296684` for the native window
 callback and `0x3649ce0–0x3649d18` for the WebRTC secondary value.
+
+### Can a browser clip leave HDMI 4 active?
+
+**Unknown on the C1. Offline comparison closed on 2026-12-20.** One
+browser policy allowed the second player to proceed without asking the
+external player to suspend. We could verify a secondary setting inside
+the file client. We could not identify a separate window, the first
+scaler request or independent unload for that clip. Keep the
+[mixed trial](../device-tests/current-plan.md#hdmi-4-and-a-silent-local-clip) parked.
+
+The [earlier browser test](../device-tests/archive/lg-c1-phase-1.md#browser-html5-comparison)
+recorded A pausing at 2.518 s when B started. Both used the
+[plain file path](../../apps/phase1-browser/playback.js#L42-L48).
+That observation cannot identify the cause or predict the response of
+an HDMI player. The [successful two-clip test](#compare-with-the-moving-local-clips)
+used native playback.
+
+#### Browser activation
+
+In the [saved C1 engine](../device-tests/c1-journal.md#c1-browser-engine--read-only-capture)
+(`libcbe.so`, SHA-256 prefix `2eb542f9011c`), the external player
+(`0x32878c0`, `0x32970f0`) supplies zero with its player ID to delegate
+slot +0x3c at `0x3297030–0x329703a`. The ordinary media player
+(`0x3287b64`, `0x32ae99c`) initializes byte +0x15f to one
+(`0x32a5274–0x32a5294`), copies it to +0xe9 and passes it to the same
+slot (`0x32af2c8–0x32af2cc`, `0x32af38c–0x32af398`). This is the
+default before preferences or player options (`0x32a48b4`, `0x32a4de0`).
+
+The delegate packages the ID and flag for media creation
+(`0x4658974`, `0x4658952–0x4658962`, message `0x230073`).
+Creation and activation request are separate events
+(`0xf62cb4 → 0xf5a654` and `0xf62cfc → 0xf5a638`).
+The capacity policy at `0x52b237c` puts zero-flag players on a separate
+list (+0x44, `0x1145406–0x11454de`). Their requests go straight to
+dispatch (`0x1144f5c`). The capacity check counts active, activating
+and retiring players (`0x1144c82–0x1144ca2`).
+
+| First player, then an ordinary file | Modeled slots | Flags | First dispatch after the file requested activation |
+|---|---:|---|---|
+| Ordinary file | 1 | 1, 1 | Suspend path (+0xe8) for player 1. Player 2 waited. |
+| Ordinary file | 2 | 1, 1 | Activation path (+0xe0) for player 2. Player 1 remained active. |
+| External input | 1 | 0, 1 | Activation path for player 2. Player 1 remained outside the count. |
+
+The [private replay](../build.md#browser-clip-comparison) ran ARM slices
+through the message arguments and separately through the manager to
+the first outgoing call (`0x1142fd4` or `0x1142fb4`). It modeled one
+frame, two IDs, IPC, allocation, list operations and the first activation
+acknowledgment. It skipped timer bookkeeping. The C1 startup choice and
+capacity (`0x11434fc–0x114350c`, alternate policy at `0x1143580`) were
+not measured. Neither a delivered pause nor continuing playback was observed.
+
+#### File sink at first load
+
+Two more slices used modeled JSON operations and a starting `main_video`
+sink. An empty option kept that value. With a supplied
+`option.avSink.videoSink` object containing `type=sub_video`, the file
+client copied that object into its saved settings at +0x120
+(`0x32a4b72`, `0x32a4e1a`, `0x32a4f3c`, `0x32a50c8–0x32a50e6`).
+Both cases separately exercised the conditional write back to
+`option.avSink` at `0x32a6a90–0x32a6aa4`.
+
+**That write is skipped on ordinary first load.** The normal caller
+passes zero (`0x32b0c06–0x32b0c08`, branch at `0x32a68ac`).
+Resume supplies one (`0x32b0864`). Static inspection shows the original
+options are parsed again (`0x32a6c18–0x32a6c2a`) before serialization
+and `loadAsync` (`0x32a6d6a`, `0x32a9352`, `0x32a2c34`). A supplied
+role could travel in that original payload. The replay starts after
+parsing and cannot prove delivery from the HTML source to a video child.
+
+The [configured media process](#can-the-c1-media-client-prime-the-hdmi-4-parent)
+is `starfish-media-pipeline`. No copy under that name was found in the
+saved build tree. The [managed preload replay](#can-a-managed-preload-own-the-hdmi-4-video-child)
+modeled the process. Neither a cached role nor a successful activation
+identifies which scaler the clip requests. The external HDMI selector
+still builds its own request.
 
 ## Can the compositor or Multi View assign SUB0 before playback?
 

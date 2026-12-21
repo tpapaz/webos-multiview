@@ -42,28 +42,26 @@ for trial readiness and the evidence needed to resume each route.
 
 ## Phase 2 route to two pictures
 
-The [C1 prototypes](docs/research/c1-hdmi-evidence-ledger.md#research-history)
-passed single-input playback. HDMI 4 (PS5) and HDMI 1 (laptop) are the
-available pair for proving concurrent playback. Use the same acceptance
-criteria for either placement.
+[Status](STATUS.md#one-next-step) owns the current task. The [device plan](docs/device-tests/current-plan.md)
+owns experimental limits and stop conditions. No milestone authorizes TV work.
 
 | Milestone | Evidence needed to advance |
 |---|---|
-| 1. Establish app control | [Display status](docs/device-tests/c1-journal.md#sub0-readiness-012-launch) and [library client permission metadata](docs/device-tests/c1-journal.md#sub0-resource-client-permissions) verified on C1. [Direct registration, subscription and removal](docs/device-tests/c1-journal.md#sub0-registration-014-launch) verified on C1. [Conditional recovery](docs/research/c1-hdmi-interface-map.md#client-loss-before-grant-delivery) passed offline. Require a live grant, display writes and [bounded teardown](docs/research/c1-hdmi-interface-map.md#who-owns-the-first-inset-disconnect) with verified release. |
-| 2. Prove one physical source on SUB | [HDMI 1 alone](docs/device-tests/current-plan.md#hdmi-1-alone-on-sub0) is first. Match the app's own grant and display context, independently verify MAIN stays free and observe live changes from the laptop in the inset. Require clean restoration. |
-| 3. Prove two physical sources together | Only after milestone 2, add the other input on MAIN. Verify overlapping receiver grants, distinct video paths, independent motion and continued playback when either pane closes. [Trial criteria](docs/device-tests/current-plan.md#hdmi-4-and-hdmi-1) |
-| 4. Qualify the target pair | Verify HDMI 1 + HDMI 2 separately before claiming that combination. Keep results specific to the tested ports, signal formats, model and firmware. |
+| 1. Establish the controls | **Verified on C1.** [Two decoded clips](docs/device-tests/c1-journal.md#phase-1) advanced together. [Physical HDMI](docs/device-tests/c1-journal.md#browser-hdmi-pair--40-second-retry) worked one input at a time. Retain the successful builds and receipts. |
+| 2. Show one physical input on SUB0 | **Current physical target.** Match a fresh app-owned SUB grant and display context to HDMI 1. Observe the laptop clock and a response to a live cue in the pane while MAIN stays free. Verify cleanup and restoration. [Safety gates](docs/device-tests/current-plan.md#hdmi-1-alone-on-sub0) |
+| 3. Show two physical inputs together | Add HDMI 4 on MAIN. Verify overlapping receiver grants, distinct video paths, independent motion and continued playback when either pane closes. Reversing the placement requires its own single-input SUB0 proof. [Pair criteria](docs/device-tests/current-plan.md#hdmi-4-and-hdmi-1) |
+| 4. Qualify HDMI 1 + HDMI 2 | Repeat the pair criteria with those exact ports. Record model, firmware, signal formats and limitations. [Parked design](docs/device-tests/archive/c1-dual-hdmi-design.md) |
 
-The [C1 readiness table](STATUS.md#c1-trial-readiness) records what can
-reopen a parked route. An alternative to milestones 1 and 2 would need
-a verified live frame feed from the second physical port while MAIN stays
-on the first. The [capture and 2ndTV checks](docs/research/c1-hdmi-interface-map.md#can-hdmi-1-supply-live-frames-while-hdmi-4-keeps-main)
-found no such feed. [Zoom In](docs/research/c1-hdmi-interface-map.md#can-zoom-in-show-hdmi-1-while-hdmi-4-keeps-main)
-uses the mirror branch in the reviewed selector. Independent PiP still
-needs a caller that can select a second physical input and preserve the
-first picture. The [AVF compatibility entry](docs/research/c1-hdmi-interface-map.md#can-avf-select-hdmi-1-for-pip)
-has no identified C1 provider. A different source pairing has its own acceptance
-criteria and cannot establish dual-HDMI support.
+**Optional control, parked.** [HDMI 4 + a local clip](docs/device-tests/current-plan.md#hdmi-4-and-a-silent-local-clip)
+could establish whether the two player types can share the screen.
+Milestone 2 requires a physical input on SUB0 and can proceed independently.
+
+An alternative to the SUB0 route would need an independently verified
+live feed from a second port while MAIN keeps the first picture.
+[Capture and 2ndTV](docs/research/c1-hdmi-interface-map.md#can-hdmi-1-supply-live-frames-while-hdmi-4-keeps-main),
+[Zoom In](docs/research/c1-hdmi-interface-map.md#can-zoom-in-show-hdmi-1-while-hdmi-4-keeps-main)
+and [AVF](docs/research/c1-hdmi-interface-map.md#can-avf-select-hdmi-1-for-pip)
+have supplied no such feed on this firmware.
 
 ## Phase 2 evidence rules
 
@@ -94,7 +92,7 @@ Capability summaries use the [schema](schemas/capability-v1.schema.json); native
 experiment reports have their own versioned contracts.
 
 Active probes require explicit owner scope, bounded work and reviewed recovery.
-A roadmap entry is not authorization to run a TV command. [Safety](docs/safety.md)
+[Safety](docs/safety.md)
 
 Keep this roadmap about phases and gates. Put dated outcomes in device records
-and update Status when the single next task changes; do not append a chat history.
+and update Status when the next task changes.
