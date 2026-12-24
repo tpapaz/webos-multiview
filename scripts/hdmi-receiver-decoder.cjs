@@ -341,6 +341,33 @@ function decodeStock(text) {
     }
 }
 
+function validatePairCounts(counts) {
+    if (!Array.isArray(counts) || counts.length !== 6 ||
+        !Array.from(counts).every(n => Number.isInteger(n) && n >= 0 && n <= 2147483647))
+        throw new Error('invalid paired counts');
+    return counts;
+}
+
+function parsePairSample(sample) {
+    if (typeof sample !== 'string' || sample.length > 64 || !/^\d{1,10}( \d{1,10}){5}\n?$/.test(sample)) {
+        throw new Error('invalid paired report');
+    }
+    return validatePairCounts(sample.split(' ').map(Number));
+}
+
+// Three sequential port pairs cannot establish simultaneous lock or moving pictures.
+function decodePairActivity(samples) {
+    if (!Array.isArray(samples) || samples.length !== 3) throw new Error('expected three paired reports');
+    let previous;
+    let activity = true;
+    for (const counts of samples) {
+        validatePairCounts(counts);
+        if (previous && counts.some((n, i) => i < 2 ? n <= previous[i] : n !== previous[i])) activity = false;
+        previous = counts;
+    }
+    return activity ? 'packet_activity' : 'inconclusive';
+}
+
 async function fromStdin(stock) {
     const chunks = [];
     let size = 0;
@@ -357,4 +384,4 @@ if (require.main === module) fromStdin(process.argv[2] === '--stock-hdmi1').catc
     console.log(JSON.stringify(report));
     if (report.status !== 'observed') process.exitCode = 1;
 });
-module.exports = {decode, decodeStock, stockMaxBytes, stockLineBytes, maxLines};
+module.exports = {decode, decodeStock, parsePairSample, decodePairActivity, stockMaxBytes, stockLineBytes, maxLines};

@@ -1,8 +1,10 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {execFileSync, spawnSync} = require('node:child_process');
+const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
-const {decode, decodeStock} = require('../../scripts/hdmi-receiver-decoder.cjs');
+const {decode, decodeStock, parsePairSample, decodePairActivity} = require('../../scripts/hdmi-receiver-decoder.cjs');
 
 const hdmi = 'com.webos.service.extinputs.hdmi';
 const tvrm = 'com.webos.service.tvrm';
@@ -266,12 +268,118 @@ test('a names-only stock callback cannot supply a grant for another session', ()
     assert.equal(run([coverage, registration, registered, coverage, complete]).reason, 'unexpected_capture_header');
 });
 
-function stockFilter(messages) {
-    const awk = process.platform === 'win32'
+function awkPath() {
+    return process.platform === 'win32'
         ? path.resolve(execFileSync('git', ['--exec-path'], {encoding: 'utf8'}).trim(), '../../../usr/bin/awk.exe')
         : 'awk';
+}
+
+test('paired C1 reports retain AVI and link change counts in HDMI 1 then HDMI 4 order', t => {
+    const awk = awkPath();
+    const program = path.resolve(__dirname, '../../scripts/c1-hdmi-pair-activity.awk');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'c1-pair-'));
+    const first = path.join(dir, 'first'), second = path.join(dir, 'second');
+    t.after(() => {
+        for (const file of [first, second]) fs.rmSync(file, {force: true});
+        fs.rmdirSync(dir);
+    });
+    const report = (port, count) => {
+        const fields = {
+            10: ['TMDSQPCLK_OFF_CHG_IRQ', port + 1],
+            28: ['TMDSVALID_STABLE_CHG_IRQ', port + 5],
+            109: ['PKTDEC_AVIIF_RCV_IRQ', count]
+        };
+        return Array.from({length: 177}, (_, i) => {
+            const [label, value] = fields[i] || ['OTHER', 999];
+            return `Port [${port}] : ISR TYPE[${String(i).padStart(2, '0')}] [${label}] = [${value}]\n`;
+        }).join('');
+    };
+    const a = report(3, 81), b = report(0, 27);
+    function check(left, right, expected) {
+        fs.writeFileSync(first, left);
+        fs.writeFileSync(second, right);
+        const result = spawnSync(awk, ['-f', program, first, second], {encoding: 'utf8', timeout: 5000});
+        assert.equal(result.status, expected ? 0 : 1, result.stderr);
+        assert.equal(result.stdout.trim(), expected);
+    }
+    check(a, b, '81 27 4 1 8 5');
+    check(b, a, '');
+    check(a, a, '');
+    check(a, b.slice(0, b.indexOf('Port [0] : ISR TYPE[176]')), '');
+    check(a.replace('AVIIF_RCV', 'AVIIF_CHG'), b, '');
+    check(a, b.replace('TMDSVALID_STABLE', 'TMDSQPCLK_LOCKED'), '');
+    check(a.replace('QPCLK_OFF', 'QPCLK_LOCKED'), b, '');
+    check(a, report(0, -1), '');
+});
+
+test('both AVI counts must rise without an observed link change in either interval', () => {
+    const first = parsePairSample('100 200 4 1 8 5\n'), last = parsePairSample('220 320 4 1 8 5\n');
+    const middle = parsePairSample('160 260 4 1 8 5\n');
+    assert.equal(decodePairActivity([first, middle, last]), 'packet_activity');
+    for (const changed of ['100 260 4 1 8 5', '160 320 4 1 8 5', '1 260 4 1 8 5',
+        '160 260 5 1 8 5', '160 260 4 2 8 5', '160 260 4 1 9 5', '160 260 4 1 8 6']) {
+        assert.equal(decodePairActivity([first, parsePairSample(changed), last]), 'inconclusive');
+    }
+    assert.throws(() => decodePairActivity([first, last]));
+    assert.throws(() => parsePairSample('160 260'));
+    assert.throws(() => parsePairSample('220 320 4 1 8 2147483648'));
+});
+
+function pairedConnection(fault) {
+    const {EventEmitter} = require('node:events');
+    const {collect} = require('../../scripts/collect-hdmi-pair.cjs');
+    const client = new EventEmitter();
+    const controller = new AbortController();
+    const commands = [];
+    client.destroy = client.end = () => {
+        if (fault !== 'no-close') client.emit('close');
+    };
+    client.exec = (command, callback) => {
+        commands.push(command);
+        const channel = new EventEmitter();
+        channel.stderr = new EventEmitter();
+        callback(null, channel);
+        const n = commands.length;
+        const row = `${100 + n * 60} ${200 + n * 60} 3 2 5 6\n`;
+        channel.emit('data', Buffer.from(fault === 'extra' ? row + 'unexpected' : row));
+        if (fault === 'stderr') channel.stderr.emit('data', Buffer.from('warning'));
+        if (fault === 'cancel') controller.abort();
+        if (fault === 'lost') client.emit('close');
+        channel.emit('end');
+        channel.emit('close', fault === 'filter' ? 1 : 0);
+        channel.stderr.emit('end');
+    };
+    const result = collect({client, start: () => client.emit('ready'),
+        hostKeyVerified: () => fault !== 'pin'}, controller.signal);
+    return {result, commands};
+}
+
+test('the C1 pair collector publishes three ordered samples only after confirmed closure', async () => {
+    const good = pairedConnection(), missing = pairedConnection('no-close');
+    const [receipt, rejected] = await Promise.all([good.result, missing.result]);
+    assert.deepEqual(rejected, {status: 'incomplete', transportClosed: false});
+    assert.equal(receipt.status, 'packet_activity');
+    assert.equal(receipt.transportClosed, true);
+    assert.deepEqual(receipt.samples.map(s => s.counts), [
+        [160, 260, 3, 2, 5, 6], [220, 320, 3, 2, 5, 6], [280, 380, 3, 2, 5, 6]
+    ]);
+    assert.equal(good.commands.length, 3);
+    assert.equal(new Set(good.commands).size, 1);
+    assert.ok(good.commands[0].startsWith('set -- /proc/lg/hdmi20/port3/isr /proc/lg/hdmi20/port0/isr\n'));
+    assert.match(good.commands[0], /exec timeout -t 4 awk '/);
+});
+
+test('rejects unverified connections and aborts paired collection on the first invalid sample', async () => {
+    for (const fault of ['pin', 'lost', 'cancel', 'stderr', 'filter', 'extra']) {
+        const run = pairedConnection(fault);
+        assert.deepEqual(await run.result, {status: 'incomplete', transportClosed: true}, fault);
+        assert.equal(run.commands.length, fault === 'pin' ? 0 : 1, fault);
+    }
+});
+
+function stockFilter(messages) {
     const program = path.resolve(__dirname, '../../scripts/stock-hdmi1-monitor.awk');
-    return execFileSync(awk, ['-f', program], {input: messages.map(m => JSON.stringify(m)).join('\n') + '\n',
+    return execFileSync(awkPath(), ['-f', program], {input: messages.map(m => JSON.stringify(m)).join('\n') + '\n',
         encoding: 'utf8', timeout: 5000});
 }
 

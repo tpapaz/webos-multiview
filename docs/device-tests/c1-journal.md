@@ -8,6 +8,119 @@ preparation wording is not current authorization or a replay queue. Current
 permission/bounds live in the [current plan](current-plan.md); interpretation
 corrections and saved-input locations live in the [evidence ledger](../research/c1-hdmi-evidence-ledger.md).
 
+## Decoder file for the GPS trace
+
+**2026-12-24, passive reads only.** A pinned filename lookup returned
+187 bytes in 413 ms and identified `/lib/firmware/vdec.bin`.
+One pinned SFTP read retrieved that regular file, 5,509,236 bytes in
+5.63 s. Both connections closed, including the shell channel, file
+handle and SFTP subsystem. No TV write, firmware loading, power,
+input or app action. This identifies the file on disk. Its runtime
+selection and dual HDMI operation remain unknown.
+
+Private folder `build/phase-2/c1-vdec-locations-20261224-001/`.
+The fixed `lookup.cjs` (`6603a169fd0f`, 4 KiB, 8 s) wrote
+`receipt.json` (`93cd6b024555`). The first local folder protection
+attempt failed before connection. In a fresh slot,
+`read-vdec-002.cjs` (`a41762734a1b`, one regular file, no symlinks,
+16 MiB, 30 s) wrote `capture-002/inventory.json` (`84457afbcc71`).
+Both readers used `--plan` or the equivalent first-slot plan before
+`--one-read`. The retrieved SHA-256 was
+`25564df13b361250283c123934c08dcc1f300c9d2774b73d8bd0b6e5e246cc3b`.
+
+## Paired HDMI packet activity
+
+**2026-12-24, OLED55C14LB, 03.53.45 reference firmware. Verified
+receiver activity.** The owner connected the laptop to HDMI 1 and
+the PS5 to HDMI 4. Windows showed an additional active 3840×2160
+60 Hz desktop. Home Assistant reported TV on and PlayStation playing.
+Viewing input and received video formats unknown. No settings changed.
+
+The Windows sandbox stopped local folder protection before connection.
+With folder protection established, the [collector](../../scripts/collect-hdmi-pair.cjs)
+made one pinned connection, read the [two RAM reports](../../scripts/c1-hdmi-pair-activity.awk)
+three times and confirmed closure. Timing is relative to collector start.
+
+| Elapsed | HDMI 1 AVI | HDMI 4 AVI | Clock-off changes (1, 4) | Stable-valid changes (1, 4) |
+|---|---:|---:|---|---|
+| 393 ms | 130718 | 1513313 | 43, 95 | 15, 49 |
+| 1450 ms | 130782 | 1513440 | 43, 95 | 15, 49 |
+| 2527 ms | 130846 | 1513569 | 43, 95 | 15, 49 |
+
+Result `packet_activity`. Both counts rose in both intervals.
+[Alternating arrivals](../research/c1-hdmi-interface-map.md#can-paired-samples-distinguish-simultaneous-and-alternating-traffic)
+remain possible. These counts establish neither frame rates nor concurrent
+lock, acquisition or display. No power, input, app or screenshot action.
+
+Private `build/phase-2/c1-pair-20261224T161733.979Z/inventory.json`
+SHA-256 `d2b1c5155084abb79a0bd39f686b596d962cc0ed8e8f143ceea418853a03de43`.
+
+## Display firmware selection flags
+
+**2026-12-24, OLED55C14LB, 03.53.45 reference firmware.** Under the
+owner's unattended power authorization, Home Assistant reported off,
+on for one pinned read, then off again. The TV returned 14 bytes
+in 382 ms. Channel and connection closed. In the first 1022 bytes
+checked on the TV, no display option matched and the year field
+was present without the prefix `20`. The file check was inconclusive.
+No raw boot arguments left the TV. No input, app, screenshot or
+firmware operation was requested. No visual observation.
+
+Private `build/phase-2/c1-pqe-selection-20261224-001/receipt.json`
+SHA-256 `23de001ca4e393c840efeb31af6fc32f1a36ae87d1becca631acc26c6e68823b`.
+[Embedded selection replay](../research/c1-hdmi-interface-map.md#which-embedded-image-do-the-c1-flags-select).
+
+## Encoder library lookup
+
+**2026-12-24, OLED55C14LB, 03.53.45 reference firmware. Incomplete.**
+One saved-endpoint attempt to read `/usr/lib/libhal_lg115x.so.2`
+timed out before SFTP and closed in 3.072 s. Zero bytes saved, no
+retry or power action. TV power and library availability remain unknown.
+Private `build/phase-2/c1-venc-services-20261224-001/capture-002/inventory.json`
+SHA-256 `afa20961038ecc000244f90b399eb903e6f08382820f7d0fdc05132a6a7bd98e`.
+The earlier local directory protection check failed before connecting.
+
+## Encoder and video adapter reads
+
+**2026-12-24, same reference TV. Completed.** With the owner's
+unattended power authorization, Home Assistant reported off, then on
+for each read and off again after each. Two separate pinned, read-only
+transfers each closed their file, subsystem and connection. The first
+library identified the second dependency. Private receipts are under
+`build/phase-2/c1-venc-services-20261224-001/`.
+
+| File in /usr/lib | Bytes / duration | Receipt and SHA-256 |
+|---|---|---|
+| `libhal_lg115x.so.2` | 1,379,156 / 2.704 s | `capture-awake/inventory.json` · `5b11bf49d36022e41302e431b959491cffd6b083f66d68eefb4d2a5251fd35cc` |
+| `libkadaptor.so.2` | 4,616,960 / 5.162 s | `adapter/inventory.json` · `d32b1ee586060b4a8d7bc437d7a4037aeae9803db652da1b1134f1c83a4b5817` |
+
+No input change, test app launch, screenshot or encoder request was
+sent. No owner observation of the screen. [Offline interpretation](../research/c1-hdmi-interface-map.md#what-do-the-installed-encoder-libraries-request).
+
+## Video sink provider lookup
+
+**2026-12-21, OLED55C14LB, 03.53.45 reference firmware. Completed.**
+One pinned connection, one filtered query, normal closure. The service
+directories contained 137, 1 and 74 files respectively under
+`/usr/share/luna-service2/services.d`, `/var/luna-service2/services.d`
+and `/usr/share/dbus-1/services`. The filtered hub list succeeded and
+showed `com.webos.service.tvrm` and `com.webos.media`. Registrations also
+named the legacy broadcast video sink for ATSC and DVB. No exact
+`com.webos.service.videosinkmanager` or distinct display controller
+matched. The four candidate file checks were negative. No service
+invocation, playback or settings change. Scope ends here.
+
+Private `build/phase-2/c1-sub0-services-20261221-002/catalog.json`
+SHA-256 `fc07b0e775fc63da535b0ccac3ad4ea577c6f5f94a2d6f52a0955656bc9e12b8`.
+Same `catalog.cjs` hash as the earlier attempt below.
+
+**2026-12-21, OLED55C14LB, 03.53.45 reference firmware. Incomplete.**
+One transport attempt failed during connection and closed. Zero queries
+ran. Power, service registration and provider identity remain unknown.
+No retry or TV action. Private `build/phase-2/c1-sub0-services-20261221-001/`
+contains `catalog.cjs` (SHA-256 `461f9fd1f609ca07564b6787990686b83148943024f4bbc7294955e238324b59`)
+and `catalog.json` (`95a5611fbde0cc4fd55de55ca130e0b514537f922bbd233de2cef3420e1fda57`).
+
 ## Saved AV mute manager
 
 **2026-12-20, OLED55C14LB, 03.53.45 reference firmware.** One pinned

@@ -110,10 +110,15 @@ class Device
 #endif
     unsigned count = 0;
     bool pressed = false;
-    gint64 deadline = 0;
 #ifdef SUB0_PICTURE
+    // Start the work clock before alarm(22), including trace setup. Reserve
+    // 12 s for one in-flight call, six display calls (1.1 s each including
+    // settling), seven media exchanges (0.5 s each) and local teardown.
+    const gint64 deadline = g_get_monotonic_time() + 10000000;
     const char* exported = nullptr;
     std::string displayPeer;
+#else
+    gint64 deadline = 0;
 #endif
 public:
     bool cancelled() {
@@ -133,15 +138,13 @@ public:
     }
     Progress progress;
     Exit start() {
-#ifdef SUB0_PICTURE
-        deadline = g_get_monotonic_time() + 14000000;
-#elif defined(SUB0_RESOURCE)
+#if defined(SUB0_REGISTRATION) && defined(SUB0_RESOURCE)
         // Leave seven seconds for the client and four for public teardown
         // inside the 22-second process budget, even with late opt-in.
         deadline = g_get_monotonic_time() + 10000000;
 #elif defined(SUB0_REGISTRATION)
         deadline = g_get_monotonic_time() + 12000000;
-#else
+#elif !defined(SUB0_PICTURE)
         deadline = g_get_monotonic_time() + 20000000;
 #endif
         const auto now = hdmi::boottimeMs();
@@ -348,13 +351,13 @@ static int run(Device& device) {
 int main() {
     std::signal(SIGTERM, stop);
     std::signal(SIGINT, stop);
+    Device device;
 #if defined(SUB0_REGISTRATION) || defined(SUB0_PICTURE)
     std::signal(SIGALRM, SIG_DFL);
     alarm(22);
 #else
     alarm(28);
 #endif
-    Device device;
     if (!device.progress.begin("/tmp/io.github.tpapaz.multiview.hdmisub") ||
         !device.progress.mark("start")) return static_cast<int>(Exit::Trace);
     const int result = run(device);

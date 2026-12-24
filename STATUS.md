@@ -1,27 +1,42 @@
 # Current status
 
-LG OLED55C14LB · firmware 03.53.45 · Phase 2 · 2026-12-20
-[Next step](docs/device-tests/current-plan.md#physical-source-at-load) · [Milestones](ROADMAP.md#phase-2-route-to-two-pictures) · [Research history](docs/research/c1-hdmi-evidence-ledger.md#research-history) · [Documentation](docs/README.md)
+LG OLED55C14LB · firmware 03.53.45 · Phase 2 · 2026-12-24
+[Reopening conditions](docs/device-tests/current-plan.md#hdmi-1-alone-on-sub0) · [Milestones](ROADMAP.md#phase-2-route-to-two-pictures) · [Research history](docs/research/c1-hdmi-evidence-ledger.md#research-history) · [Documentation](docs/README.md)
 
-**We have seen two local videos move together. HDMI 1 and HDMI 4 each
-played separately. We have yet to see a physical HDMI picture on SUB0.** The
-target is the laptop on HDMI 1 in the secondary pane with MAIN idle,
-then the PS5 on HDMI 4 alongside it. HDMI 1 + HDMI 2 remains the
-defining pair and needs its own test.
+**Phase 2, milestone 2 of 4.** The controls passed. The next physical
+milestone is one live HDMI 1 picture on SUB0 with MAIN free and safe
+cleanup. The [roadmap](ROADMAP.md#phase-2-route-to-two-pictures) then
+pairs the laptop on HDMI 1 with the PS5 on HDMI 4, targeting 1080p60
+on each. HDMI 1 + HDMI 2 requires separate proof.
+
+**Paused after stage 294. No TV test is ready.** Each HDMI input has
+played individually. Both produced [fresh packets](docs/device-tests/c1-journal.md#paired-hdmi-packet-activity)
+during the paired check. We have yet to see two independently moving
+HDMI pictures or a physical HDMI picture on SUB0.
 
 ## One next step
 
-**Return to HDMI 1.** Check [physical source selection at load](docs/device-tests/current-plan.md#physical-source-at-load)
-in the saved material. Look for an app-facing managed player that accepts
-a real HDMI port when creating its own secondary presentation. Stop if
-the only paths lead to a decoder, fixed port 5 or a separate external
-player. No TV connection, signal change or launch is needed.
+**Resume offline with the IPP1 wake-up check.** Start from the
+[stage 293 scheduler and stage 294 reply trace](docs/research/c1-hdmi-interface-map.md#can-a-complete-window-reply-precede-the-last-ipp1-writes).
+First confirm the next HDMI 1 start wakes the waiting writer in the
+running control. The unfinished check missed that wake even without a
+stop. Resolve that discrepancy before comparing submode off and source
+reset. No TV, laptop signal or PS5 signal is needed.
 
-The [browser comparison](docs/research/c1-hdmi-interface-map.md#can-a-browser-clip-leave-hdmi-4-active)
-is closed. In one offline policy replay, starting a file left the HDMI
-player outside the slot count. The file client stored a secondary setting.
-Its first scaler request, simultaneous motion and independent shutdown
-remain unknown. Skip the mixed prototype.
+## HDMI 1 + HDMI 4 findings
+
+| Route | Current decision |
+|---|---|
+| CVI2 → IPP1, without SUB0 | **Candidate in simulation.** With HDMI 4 on MAIN, HDMI 1 cycled three buffer addresses without programming GSC1. [Both clock orders](docs/research/c1-hdmi-interface-map.md#can-the-clean-writer-stay-independent-as-the-clocks-drift) matched all 2,040 MAIN samples each. We supplied detection and interrupts. Physical lock, a completed frame the app can use and safe shutdown remain unknown. |
+| Writer cleanup | **Unsafe to test.** The [acknowledgment](docs/research/c1-hdmi-interface-map.md#does-the-mcu-acknowledge-a-stop-after-processing-it) precedes command validation. In the [wait simulation](docs/research/c1-hdmi-interface-map.md#can-a-complete-window-reply-precede-the-last-ipp1-writes), IPP1 could update addresses after the pool cleared and a later window reply was posted. No physical transfer was measured. |
+| Managed SUB0 | Both [stock clients](docs/research/c1-hdmi-interface-map.md#do-both-display-requests-follow-their-linked-hdmi-sources) requested MAIN. A [secondary role supplied before render](docs/research/c1-hdmi-interface-map.md#does-a-separate-scaler-prevent-a-late-hdmi-start) worked in simulation. An app-permitted way to set that role and verified cleanup remain missing. |
+| Direct SUB0 | Keep the lab unpackaged. A [system owner](docs/research/c1-hdmi-interface-map.md#can-a-system-service-protect-sub0) must protect all three units through client loss until [new reads are blocked and outstanding reads finish](docs/device-tests/current-plan.md#sub0-reader-shutdown). |
+
+**Skip completed work.** Leave paired packet checks, layout variations,
+address polling, timed retries and [closed capture routes](docs/device-tests/current-plan.md#separate-capture-candidate)
+alone. See the [decision history](docs/research/c1-hdmi-evidence-ledger.md#research-history)
+for route changes and the [offline checks](docs/build.md#c1-dual-processing-replays)
+for scripts and receipt hashes.
 
 ## What moved on the C1
 
@@ -41,7 +56,8 @@ not establish a route to the HDMI video child.
 ## C1 trial readiness
 
 **No active TV trial is ready.** These are the last recorded installations
-and observations. No fresh device inspection was made for this offline check.
+and observations. The [two dependency reads](docs/device-tests/c1-journal.md#encoder-and-video-adapter-reads)
+completed. Home Assistant last reported the C1 off. No picture trial ran.
 
 | Route | Disposition and evidence needed to reopen |
 |---|---|

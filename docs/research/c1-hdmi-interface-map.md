@@ -12,16 +12,26 @@ LG OLED C1, firmware 03.53.45. [Current status](../../STATUS.md) · [Device jour
 - [Fresh receiver samples and video mute](#does-hdmi-1-produce-fresh-timing-for-sub0)
 - [Display mute, blank and freeze through takeover](#does-releasing-main-suppress-sub0)
 - [Direct ownership through inset teardown](#direct-ownership-through-inset-teardown)
+- [System services and physical removal](#can-a-system-service-protect-sub0)
+- [Split holders and reservation](#can-two-holders-protect-sub0) · [Native cleanup time budget](#native-cleanup-time-budget)
 - [Video child ownership on parent loss](#video-child-ownership-on-parent-loss)
 - [Which HDMI pipeline does the service monitor close?](#which-hdmi-pipeline-does-the-service-monitor-close)
 - [Does GIBB stop the sink it loaded?](#does-gibb-stop-the-sink-it-loaded)
+- [G4 secondary HDMI cleanup and C1 reuse](#can-the-c1-reuse-g4-hdmi-cleanup)
 - [SUB0 source and reset at the processor mailbox](#sub0-source-and-reset-at-the-processor-mailbox)
 - [Passive HDMI 1 timing on Home](#passive-hdmi-1-timing-on-home)
 - [O20 inset processing](#o20-inset-processing)
 - [What clears SUB0 mute with MAIN idle?](#what-clears-sub0-mute-with-main-idle)
 - [SUB0 buffer use and close](#sub0-buffer-use-and-close)
+- [GSC1 read controls, end interrupt and bus traffic](#can-gsc1-confirm-the-last-sub0-read)
+- [SUB bus and frame-buffer flush](#does-a-frame-buffer-flush-retire-sub0)
+- [Saved transaction traces and kernel events](#do-we-have-a-gsc1-transaction-trace)
+- [Kernel handle lifetime and buffer reuse](#can-the-kernel-own-sub0-until-reuse-is-safe)
+- [Permanent SUB0 pool ownership](#can-sub0-have-a-permanent-exclusive-pool)
+- [Waiting client after media loss](#does-firmware-block-a-new-sub0-owner-after-client-loss)
 - [HDMI 2 first-scaler assignment](#can-hdmi-2-select-sub0-during-setup)
 - [HDMI 1 ownership and placement](#hdmi-1-ownership-and-secondary-placement)
+- [Physical HDMI at managed load](#physical-hdmi-at-managed-load)
 - [Moving a running HDMI 1 session](#move-hdmi-1-to-sub0-before-opening-hdmi-4)
 - [HDMI 4 startup replay](#hdmi-4-startup-replay)
 - [Browser HDMI 4 and a local clip](#can-a-browser-clip-leave-hdmi-4-active)
@@ -251,6 +261,4429 @@ matching rerun receipt `capture.json` prefix `68079ca86c89`. Uses the
 [original allocator fixture](#two-hdmi-receivers-in-the-c1-allocator).
 Kernel offsets use `hdmi-hdmi20-owner-trace-20261117-001/raw/kernel.Image`
 (`10adace3603b`) and `kernel-symbols-offsets.json` (`5c457fdffebe`).
+
+### Is there a separate capture route below TVRM?
+
+**Candidate found, no usable independent HDMI capture established.**
+OLED55C14LB 03.53.45, offline 2026-12-22. This follows the kernel and
+firmware below the [Stage 28 allocator checks](#can-hdmi-1-supply-live-frames-while-hdmi-4-keeps-main).
+Those purpose combinations and output taps were not rerun.
+[Private audit](../build.md#separate-capture-routing-audit).
+
+**GPS.** Kernel `10adace3603b` stores eight input records at
+`0x1882528`, stride 72. All are named `VDEC0–VDEC7`.
+`v4l2_gps_vidioc_enum_input` at `0x673c00` reads that table.
+`s_input` checks the driver count at `0x675938–0x675940`, then stores
+the selected index at `0x675958–0x675964`. This interface supplies
+no HDMI jack selection. `DE_IO_SetCviVideoFrameBuffer` at
+`0x644908–0x64490c` is a zero-return stub. No driver device was opened.
+
+**Firmware source windows.** Image A `87f5f0cf1733` accepts source
+command 0x52 through `0xb9eda → 0xb75c4`. Its jump table at
+`0x50202320` chooses the destination row at
+`0xb75f4–0xb7619`. Four fresh guests selected the same HDMI 1 port
+with source windows 0, 1, 2 and 3.
+
+| Source window | Pending row, base 0x3fffd7d0, stride 680 | Result |
+|---|---|---|
+| 0 | 0 | MAIN control |
+| 1 | 1 | SUB control. No PiP enable was supplied |
+| 2 | 1 | Reuses SUB's configuration row |
+| 3 | 3, at 0x3fffdfc8 | Distinct pending row |
+
+Window 3 has task `IPP3_TASK` at `0x7a690`. It waits on event 0x100
+at `0x7a69f–0x7a6ab`, then calls the ROM entry at
+`0x7a6d4–0x7a6d7`. In image A that reaches manager `0xa0dc`,
+which applies pending row 3 to current row 3 at `0x3fffd280` via
+`0xa0df–0xa0e8 → 0x1df1c`.
+
+The manager requires bits 12–15 of current row +4 to equal 3 at
+`0xa0ee–0xa109`. Ordinary HDMI selection left them at 1.
+The guest returned −10, with no allocator call or monitored input
+address stores. Video-data command 0x0d and region command 0x68
+both returned −1 for window 3.
+
+**Separate configuration still needed.** The firmware handler
+`MCU_DE_IO_ProcFrameForWebOS` at `0xb5798` receives 0x98 bytes,
+compares and saves them at `0xb57ac/0xb57f6`. It can open row 3 at
+`0xb5ac8 → 0xbcf5c`. Setup includes the physical pointer
+validator at `0xb5832 → 0x40019f0c` (`0x1d0f8` in image A).
+Three guest requests with only an initial word of 1, 2 or 3 returned
+−1 and supplied no frames. These are incomplete configuration controls.
+
+In the kernel, `_set_vtg_info` at `0x66da90` fills shared
+configuration with dimensions and buffer properties.
+`_set_vtg_run` at `0x66f8e0` updates the run fields and calls
+`DE_IO_SetSharedMem` at `0x66f918`. These paths have yet to
+establish a physical HDMI selector independent of MAIN and SUB0.
+
+**Stage 102 decision.** The source request alone could not start IPP3.
+The [shared configuration trace](#can-ipp3-select-hdmi-1-while-hdmi-4-keeps-main)
+below resolves the source question.
+
+### Can IPP3 select HDMI 1 while HDMI 4 keeps MAIN?
+
+**Unsupported through the traced VTG path.** OLED55C14LB 03.53.45,
+2026-12-22, [verified offline](../build.md#c1-vtg-source-replay).
+The full request opened the IPP3 row. Its CVI branch copied MAIN's
+port even when window 3 had already selected the other HDMI input.
+
+**Kernel `10adace3603b`.** VT open maps two 0x98-byte records at
+`0x6712bc–0x671330`. The start helper at `0x66f924–0x66f948`
+uses the shared address, three buffers, cached location and 960 × 540.
+The O20 address getter at `0x682958–0x68296c` supplies the address for
+command 0x4d, sent as [0, address, enable] at `0x64b3dc–0x64b41c`.
+The guest intercepted the send.
+
+Plane settings 1 and 2 reached `0x670400 → 0x66dab4–0x66dad4` and
+set request +0x1c to 0 and 1 respectively. Settings 3 and 4 selected
+display feedback and **disabled** VTG at `0x670478–0x6704a0`
+(table `0xe26600`, diagnostic `0x1378538`). The direct location 2
+case below models the firmware branch by seeding the cached location.
+It does not establish a working plane control for that mode.
+
+Separately, `DE_REG_O20_SetWinPortSrc` calls `CviMap` at `0x681610`.
+Window 3 records the requested port at `0x6813a8` but skips the
+selector edits at `0x681410` or `0x6814f0`. The modeled mux words
+at +0x0c and +0x70 stayed as MAIN left them in both port orders on
+revision controls 0x24af and 0x24b0.
+
+**Image A `87f5f0cf1733`.** Command 0x4d reaches
+`0xb9ec2 → 0xb60d0 → 0xb6195 → 0xb5798`. It sets the required
+format to 3 at `0xb589e–0xb58ad` and opens the row via
+`0xb5acd → 0xbcf5c`. With modeled 1080p MAIN, location 0 chose
+tag 0x61 via MAIN state (`0xb599a–0xb59d2`, `0xbd6f8–0xbd754`).
+Location 1 chose display tag 0x40 (`0xb593d–0xb5995`).
+Location 2 or MAIN flags matching mask 0x600 lead to the CVI branch
+at `0xb58b0–0xb591c`, tag 0x13, CVI index 3.
+
+The decisive copy is at `0xb591f–0xb5928`. Current MAIN
+(`0x3fffca88`) +0x64/+0x68 replace pending IPP3
+(`0x3fffdfc8`) +0x64/+0x68. Source command 0x52 mapped HDMI 4
+port 0 to code 0 and HDMI 1 port 3 to code 6 at `0xb7948–0xb796b`.
+The CVI setter takes row +0x64 at `0x16d36–0x16d3c` and writes
+bits 14–17 at `0xbbf8–0xbc34`. The guest's CVI3 address was
+`0xc9000500` from table `0x3ffe1fd8`.
+
+| MAIN | Window 3 request | CVI3 code after both commands | IPP3 manager |
+|---|---|---|---|
+| HDMI 4 | HDMI 1 before VTG | 0, MAIN | Format 3, returned −16 |
+| HDMI 1 | HDMI 4 before VTG | 6, MAIN | Format 3, returned −16 |
+| HDMI 4 | HDMI 1 after VTG | 6, HDMI 1 | Format 1, rejected with −10 |
+| HDMI 1 | HDMI 4 after VTG | 0, HDMI 4 | Format 1, rejected with −10 |
+
+Without a window 3 selection, CVI3 also followed MAIN. A late
+selection replaced the row and failed at `0xa106–0xa109`. In the
+early HDMI 1 case CVI2 (`0xc9000400`) retained code 6 while CVI3
+returned to 0. Check for a separate consumer of CVI2 that can write
+frames without SUB0. The selector alone establishes no frame delivery.
+
+The guests used synthetic mapped memory, MAIN configuration and direct
+manager calls. The sampled MAIN fields stayed unchanged and SUB's enable
+bit stayed clear. No receiver lock, live MAIN picture, DMA completion,
+concurrency or cleanup was verified. No TV test was performed.
+
+### Can CVI2 feed a writer without SUB0?
+
+**Verified offline, 2026-12-22, OLED55C14LB 03.53.45.** Image A
+`87f5f0cf1733` can program an IPP2 writer from CVI2 with the SUB
+row disabled. **Unsupported through the ordinary source request.**
+The entry and task wake both failed with HDMI 4 on MAIN. The
+[private replay](../build.md#c1-cvi2-writer-replay) calls the manager
+directly to isolate what it would do if scheduled.
+
+**The fifth source window.** Command 0x52 accepts window **4** at
+`0xb75ea–0xb75fc`. Jump table `0x50202320` sends it to
+`0xb760b–0xb760f`, pending row 2 (`0x3fffdd20`). Source type 6
+with channel 2 selects tag 0x12 via `0x50202924` at
+`0xb76ab–0xb76f0`. Format 4 comes from `0xb7827–0xb7850`.
+The guest retained HDMI 1 code 6 on CVI2 while MAIN kept HDMI 4
+code 0 on CVI0. Swapping the ports swapped the codes.
+
+**Channel and window differ.** Video data 0x0d takes channel 2,
+matches tag 0x12 across the first three enabled-row candidates and
+fills row 2 via `0xb4bf5–0xb4c20` and `0xb4c4e–0xb4c88 → 0xb43e4`.
+IPP2 at `0x79c74` applies that row to `0x3fffcfd8` at `0x79cfa`.
+It measures CVI2 via `0x79d4d → 0x16040 → 0x14fe8`, including
+`0xc90004c4` and `0xc90004c8`. Both port orders gave these results.
+
+| Synthetic input | Direct IPP2 manager result |
+|---|---|
+| No size, or channel 4 rejected with −1 | Zero width at `0x16448–0x16458`, returned 267, no address pair |
+| Channel 2 with 1080p geometry but no sync | Returned 140, no address pair |
+| Channel 2 and matching 1080p60 timing | Seven calls programmed units 0, 0, 1, 2, 0, 1, 2 |
+| Same timing with completion withheld | Identical unit sequence |
+
+The manager reached `PQE_IPP2_SetAddr` at `0x79fa6 → 0x797d8`
+before waiting at `0x79fe6 → 0x79b55`. The three pairs at descriptor
+`0x3fff27d0` reached `0xc901714c/0xc901744c`. Neither of the two
+monitored IPP1 address pairs was written. Input size
+at +0x98 was 1920 × 1080. Output request +0xa8 remained zero and
+`0x5ca8–0x5d1d` clamped +0x194 to **32 × 32**. The replay established
+only the minimum for this configuration.
+
+**Why this cannot launch a prototype.**
+
+- Kernel `10adace3603b` routes the normal request through
+  `0x640ac4 → _ioctl_source`. Both copy branches meet at
+  `0x63fca4–0x63fcac`. Window 4 returned −5 before the send path
+  at `0x63fcf4`. Window 3 passed the comparison.
+- `IPP2_TASK` requires event 0x1000 at `0x7a5b7–0x7a5c9` before
+  `0x7a601`. The producer at `0x1fa14–0x1fa2d` requires pending
+  MAIN tag family 0x20. HDMI 4 tag 0x10 skipped it. Current MAIN
+  also faces checks at `0x1faee–0x1fb0c`. The two completion posts
+  at `0x205ae–0x205b4` and `0x20604–0x2060a` carry 0x80.
+- Firmware's internal window 4 setup at `0xc5895–0xc58b5` also
+  requires the 0x20/0x30 family and copies MAIN's cached source.
+  The alternate feedback branch at `0x7a3ca–0x7a430` copied HDMI
+  MAIN over row 2 with tag 0x53. The guest stopped after that copy.
+
+No receiver lock, live picture, DMA completion, app buffer interface or
+safe teardown was established. These are isolated software controls.
+No TV access. Close this IPP2 path for the current prototype.
+
+### Can the encoder use CVI2 without a SUB0 display?
+
+**Candidate, unsafe to test.** The [offline replay](../build.md#c1-encoder-replay)
+on C1 03.53.45 passed three rotating address pairs from IPP1 to the
+H1 encoder driver's metadata reader in both HDMI port orders. It used
+the SUB input row without publishing a SUB display event. An extra
+format request was necessary. No codec ran or pixels were read.
+
+**Kernel 10adace3603b.** VSC1 input `[3,port,2]` at `0x669fb8`
+produced `[2,6,1,port,port]` via `0x66a02c–40`, `0x66a248–74`
+and `0x66a0c0`. Window setup at `0x66a3b0` emitted region control
+`0x40206139`. Neither sent DVR format. The replay separately invoked
+`_venc_control` at `0x668588` and passed its `0x40206157` payload to
+`DE_IO_SetDvrFmtCtrl` at `0x6459c8`. `0x645a18–44` inserted a
+modeled memory base and sent command 0x3d. The periodic route through
+`0x668b94–ac → 0x669020 → 0x6690d8 → 0x669108` requests mode 1
+for source 1 with output 2. HDMI source 3 branches to `0x66913c`.
+The source 6 and 5 cases at `0x66a488–9c` and `0x66a5b0–608`
+request modes 2 and 3. No automatic HDMI mode 1 request established.
+
+**Image A 87f5f0cf1733.** Command 0x52 window 2 reused row 1
+(`0xb75f4 → 0xb75ff`, `0xb77e9–f8 → 0xb7838–50`) with format 2,
+tag 0x12. Channel 1 video and region followed via 0x0d and 0x68.
+Mode 1 at `0xb5618–6d` preserved CVI2. With synthetic 1080p60 timing,
+23 of 24 starts ran IPP1 at `0x79420`. HDMI 1 retained selector 6
+at `0xc9000400` while HDMI 4 kept 0 at `0xc9000200`. Sampled MAIN
+fields held in both orders. MAIN state was staged without concurrent
+MAIN processing. Resource calls and hardware events were modeled.
+
+- `0x9dfd–0x9e11 → 0xbb16c` allocated the encoder writer at
+  `0x3fff22f8`. `0x11ea3` programmed `0xc901710c/0xc901740c`.
+  Format 2 skipped the slot 3 post at `0x9821` via `0x9803–0x980e`.
+  Two display passes per update missed `0xaa90` with slot 3 and
+  `0xc9007c4c/0xc9007e4c/0xc9007e8c` zero. Hardware idle is unknown.
+- `0x9fbe → 0xacd40` first published at valid count 20 (start 21,
+  `0xacd58–68`, `0xace3d–ec`). The kernel selected mailbox
+  `0xc9026300` for modeled revision 0x24b0 at `0x9de690–b4`,
+  `0x9de754`, `0x1011ec8`. Copying 64 mailbox bytes between guests
+  let `0x9e0ab0 → 0x9deee0/0x9df210` recover the same luma/chroma
+  pairs, 1920 × 1080 and pitches 1920. Omitting format gave one pair
+  with zero pitches. Mode 2 rewrote the tag to feedback 0x61 at
+  `0xb56aa–ce` and these starts never woke IPP1.
+- Withholding the simulated IPP1 end at `0x204e2` still produced
+  rotating pairs. Mode off at `0xb5633–35 → 0xbcb60` cleared both
+  enables and descriptor +0x18/+0x24. An immediate H1 read still
+  returned the last pair. **Metadata cannot establish completion or
+  ownership.** Require a stock HDMI setup path, synchronized output
+  and safe teardown through client loss before considering a trial.
+
+### Can the stock recording services select HDMI?
+
+**Unsupported in these two paths.** The C1 [offline service replay](../build.md#c1-encoder-replay)
+tested the saved legacy backend `7d6ed117b10a` and DVB build
+`aca6401ce435`. The two columns below give Thumb offsets.
+
+| Action | Legacy | DVB |
+|---|---|---|
+| Video API calls DIL after pipeline checks | `0x4d4b82` | `0x68a8ea` |
+| DIL builds constant input, port and output `[1,0,2]` | `0x5141dc–ea` | `0x6cad6c–7a` |
+| VSC sends 12 bytes, control 0x98290c | `0x5143b0–ee` | `0x6caf40–7e` |
+| Advanced DVR check | `0x4d3bfa–0x4d3c08` | `0x68990a–18` |
+| Resource 13 lookup and DIL encoder call | `0x4d3c2e/56` | `0x68993e/66` |
+
+Both DIL calls ignored synthetic port arguments 0 and 3. Kernel
+`10adace3603b` at `0x669fb8` translated their analog request to
+`[2,3,1,0,0]`. HDMI controls produced `[2,6,1,port,port]`. In a
+separate encoder API replay the advanced DVR branch returned success
+without calling the HAL. Otherwise the HAL received the modeled
+resource port and zero. The resource port does not establish a
+physical HDMI selection. Both depend on `libhal_lg115x.so.2`.
+The [bounded lookup](../device-tests/c1-journal.md#encoder-library-lookup)
+timed out before transfer. [Later reads](../device-tests/c1-journal.md#encoder-and-video-adapter-reads)
+supplied the installed libraries for the follow-up below.
+
+The legacy second-TV callback writes encoded data at
+`0x421346/54/62` and releases it at `0x421394`. This alone gives
+MultiView no HDMI source or output lease. Kernel
+`hal_vsc_hwrap_setvencmode` stores a local mode record at
+`0xb2f968–94`. Its calls are logging and comparison. The separate
+`KADP_VP_SetSubOperation` path at `0x654cac–0x654d04` calls
+`0x65c078 → 0x6407a0`, but no direct branch to its entry
+`0x654a80` was found in the saved kernel. Indirect callers remain open.
+
+### Does an H1 event protect a frame through close?
+
+**No guarantee.** Seven [offline kernel cases](../build.md#c1-encoder-replay)
+used C1 kernel `10adace3603b` with the HDMI 4 MAIN guest's actual
+mailbox bytes. Interrupts, allocation, locks, scheduling, codec and
+hardware helpers were modeled. No driver was run on the TV.
+
+- Interrupt status bit 1 at `0x9e0b6c` led to a channel match at
+  `0x9e0c1c–78`. A mismatch skipped the event. Valid count 19
+  signaled event 1 at `0x9e0dd4` before the pitch check at
+  `0x9e0dd8–dc`, with no work queued. The image helper waits for
+  that event at `0x9e278c–b4`. Its reads at `0x9e27c0–f8` use a
+  separate base and offset +0x1f8. The replay never called it.
+- At count 20 the handler wrote the pair at context +0x26c and
+  queued a context pointer (`0x9e0dbc–d0`, `0x9e0e08–6c`). After
+  two interrupts the worker removed the first entry at
+  `0x9e12d4–0x9e1314` but copied the **second** pair to encoder
+  parameters at `0x9e13b4–c0`. A synthetic interrupt with the
+  post-disable mailbox also passed the stale pair to that boundary.
+  Whether hardware delivers such an interrupt is unknown.
+- Last file release went through `0x1d31e10 → 0x9dd620 → 0x9dd580
+  → 0x9e20a0`. State 2 called stop at `0x9e21e0`. A busy flag
+  held throughout all 50 requested 10 ms sleeps still led through
+  `0x9e0a64–90` to cleanup. Both runs requested codec close, work
+  queue flush and memory cleanup at `0x9e0a58/0x9e09cc/0x9e09fc`,
+  then interrupt, register and clock shutdown at `0x9e2198–d4`.
+  No display engine format-off request appeared in this modeled
+  close. The VSC source-zero path contains a conditional mode-off
+  request at `0x66a310–48`. The [VAL replay](#can-val-select-and-stop-the-encoder-input)
+  below shows why that call did not execute.
+  [VSC file release](#can-the-kernel-own-sub0-until-reuse-is-safe)
+  only clears the open word in the earlier display case.
+
+Keep raw addresses and direct control out of the app. A service
+would have to coordinate writer shutdown with the encoder and hand
+out completed, owned output even if the client disappears.
+
+### Can VAL select and stop the encoder input?
+
+**Verified in separate software guests only.** On C1 03.53.45 the
+[provider replay](../build.md#c1-encoder-replay) found a real HDMI
+selector and a software stop. No supported end-to-end caller, physical
+shutdown guarantee or live output has been established.
+
+1. With window 1 and output mode 1, Starfish VAL `344afde92a52`
+   skipped PiP setup at `0x1e8ce–e0`. `0x1e904 → 0x1beec` converted
+   HDMI type 2 to source 3 and mode 1 to role 2 at `0x1bf14–1e`
+   and `0x1bfa6–ae`. Both ports reached `0x1e928` and kernel
+   `10adace3603b` at `0x664d90 → 0x669fb8`, producing only
+   `[2,6,1,port,port]`. The saved `videooutput` service
+   `e3f86a398e68` fixes this argument to **zero** at
+   `0x6fdd2 → 0x6fde2 → 0x6fdea`. VAL output mode 1 and the
+   firmware's DVR format 1 are two separate requests.
+2. Explicit VAL disconnect at `0x1eac4/0x1ead4` requested mode 0,
+   window 0 and a zero input descriptor via `0x1538e–92`. At
+   `0x66a028` the saved output was still 2. That store cleared
+   the word before `0x66a158–60` tested it. No DVR request followed.
+   The kernel sent source reset `[1,0,1,0,0]` at `0x66a0c0`.
+3. In image A `87f5f0cf1733`, starting from the separately supplied
+   Stage 105 format, commands 0x5a and 0x0c with zero left both
+   enables and allocation intact. Three further starts rotated
+   through three pairs. Adding the observed 0x52 reset reached
+   `0xb76a6 → 0xb7743 → 0xbcb60`, cleared both enables and the
+   allocation, and prevented IPP1 wake on the next three starts.
+   The 64-byte mailbox stayed unchanged. Both HDMI port orders
+   preserved sampled MAIN fields. Transport and timing were modeled.
+
+This closes the normal-disconnect software question. It gives no
+proof that the encoder has finished its reads when the writer frees
+the allocation or that client loss triggers this sequence.
+
+### Does the encoder expose completed output?
+
+**Candidate for a service-owned stream.** The [LG O20 archive](#what-does-lgs-public-o20-archive-show)
+separates input setup, output and raw images in `include/venc_kapi.h`
+(`8f52427fd3b7`, lines 81–91, 178–190, 237–244, 412–418).
+`include/de_kapi.h` (`77f3af777603`, 316, 1233–1243) separately
+declares the display engine format control. Neither header establishes
+the installed ABI. The public START value 2 (line 291) returned −5
+in the state-zero C1 command helper at `0x9e2a50–84 → 0x9e2c94`.
+
+In C1 kernel `10adace3603b`, `0x9dd96c–0x9dd9a0` handles timing,
+source class, resolution and aspect. `0x9de17c → 0x9e04a8` stores
+the class at +0x25c. This setter supplies no jack or display format.
+The H.264 completion path reaches `0x9e1170 → 0x9e4768`, then
+`0x9e48ec → 0x9e1c00` installs the worker at `0x9e1c30–48`.
+The [offline output replay](../build.md#c1-encoder-replay) supplied
+a synthetic 128-byte copy at `0x9e05f8`. The real worker wrote a
+16-byte index entry at `0x9e06c0–cc`, advanced both ranges and woke
+the wait queue at `0x9e077c`.
+
+`H1EncodeGetOutputBuffer` cleared the event count at `0x9e22ac`.
+After modeled ten-tick wait expiry it returned success in all three
+cases. Before publication both ranges were empty. The next poll gave
+stream offsets 0–128 and index offsets 0–16. Polling again returned
+128–128 and 16–16 (`0x9e2338–88`). Success alone says nothing
+about fresh output. No codec or real stream was tested.
+
+### What do the installed encoder libraries request?
+
+**Close the stock VENC mode route for HDMI 1 + HDMI 4.** The two
+[C1 dependency reads](../device-tests/c1-journal.md#encoder-and-video-adapter-reads)
+resolved the missing format call. The [four offline cases](../build.md#c1-encoder-replay)
+ended with feedback tag 0x61 and zero IPP1 wakes over 24 modeled
+starts each, in both port orders and both format/source orders.
+Sampled MAIN state held. The isolated mode 1 control in Stage 105
+remains evidence for a writer only.
+
+- HAL `7dfc0463b0f1` at `0x9b0f4–144` stores the encoder
+  connection byte at +0xe0 between lock helpers. Start supplies
+  command 1 at `0x9b6aa–ae`, stop supplies 3 at `0x9b8b6–ba`.
+  The distinct `HAL_VSC_Connect` at `0xa8d98–dc6` requests an HDMI
+  port then reaches `0xb1c10`. Output 1 yielded the same VSC role
+  2 request as VAL at `0xb1d62–7a → 0xb1c9c`.
+- With modeled open output 1 and 1920 × 1080,
+  `HAL_VSC_SetVENCMode` at `0xa8f84` took 60 Hz and scan 0.
+  `0xa90a8–dc` fixed **DVR mode 2** before the adapter call at
+  `0xa90ee`. Adapter `bc5d0041ac15` at `0x1712f0` selected
+  `0x1713b6–fe`. It bracketed format with subwindow 1 and 0,
+  passing the mode through `0xd1cd4 → 0xd1d48 → 0xd1d72`.
+  The replay intercepted device calls, logs and locks, and modeled
+  the two open-state tables. This establishes helper behavior only.
+- C1 kernel `10adace3603b` maps subwindow to 0x0b at
+  `0x649bdc–ec`. Format 0x3d used the adapter's eight words with
+  the modeled memory base supplied by the kernel. The later
+  suboperation at `0x171374` was intercepted. The corresponding
+  O20 case at `0x68353c–40 → 0x6835bc–d8` stores local state.
+  Image A `87f5f0cf1733` applied feedback via
+  `0xb56aa–ce → 0xbd6f8` even with the HDMI source already set.
+- The other format calls do not supply the missing pair.
+  `KADP_APVR_SetVideoFmt` at `0x14690a–58` requests mode 1
+  after selecting source type 0x15 and window source
+  `[1,0,0,0,0]`. `KADP_VP_SetCVICfg` at `0x171850–5e` and
+  `0x171986–a4` reaches format only for window 2, types 3 or 4,
+  passing mode 2. The HDMI-port branch at `0x1719a6–b6` skips it.
+  Do not substitute analog, debug or raw control paths.
+
+### Does the installed capture command reach a frame producer?
+
+**Unsupported on the tested path.** [The compatibility replay](../build.md#c1-capture-and-selector-checks)
+followed C1 HAL `7dfc0463b0f1` calls at `0xa93e2/0xa9418` and
+`0xe06c4` by inspection to adapter `bc5d0041ac15` at
+`0xd73fa → 0xd71b0`. The guest started at the latter helper and
+intercepted `0x4030615a` at `0xd7202`. Kernel `10adace3603b`
+passed this value through `0x634eb8 → 0x634f6c → 0x634d90 →
+0x640810 → 0x63e458`. It returned zero via `0x63e7dc → 0x63e658`
+without even copying a frame request. The command with the same low
+number and a different size, `0x4080615a`, reached GetVTM at
+`0x63ed90`. General capture `0x41406160` reached `0x63e94c`.
+Controls stopped at handler entry. See [LG's archive](#what-does-lgs-public-o20-archive-show),
+`include/de_kapi.h:319–320,333` for the separate declarations.
+
+**Do not run the frame reader as a passive probe.** On the modeled
+O20 revision, `HAL_VSC_ReadVideoFrameBuffer` takes
+`0xa95f2–fa → 0xa9732–52 → 0xa9704`. Its adapter helper at
+`0xd6bd8` contains register writes, including `0xd6cce/0xd6cf4`.
+The older call at `0xa962a → 0xd6456–62` produces `0xc040615b`
+and leads to the previously reviewed empty kernel handler at
+`0x63e9d8 → 0x644908`. HAL `HAL_VT_FixSubCapture` at
+`0xe1514–16` also returns zero immediately. None was run on the TV.
+
+### Can window 2 hold the HDMI selector independently?
+
+**Independent of MAIN in the modeled mux, shared with window 1.**
+[Four O20 cases](../build.md#c1-capture-and-selector-checks) used
+`[2,6,1,port,port]` at `0x6815e0 → 0x681610 → 0x681278` in
+kernel `10adace3603b`. Both HDMI orders kept the MAIN field and
+the second selection across a repeated MAIN request. At revision
+0x24b0 the second field is bits 8–12 of mux +0x0c
+(`0x68140c–20`). At 0x24af it is bits 4–7 (`0x6814ec–514`).
+Selecting window 1 changed that same field. Selecting window 2 again
+restored it. Only modeled register values were checked. No receiver
+lock, allocation exclusivity or physical concurrency follows.
+
+### Can memory output avoid the SUB display?
+
+**No independent writer in this replay.** The [archive](#what-does-lgs-public-o20-archive-show)
+names memory output at `core/de/vsc/hal_vsc_hwrap.h:112–119`
+(`b5fef82bd039`). In [both port orders](../build.md#c1-capture-and-selector-checks),
+Starfish `344afde92a52` mode 2 at `0x1bfb0–b8` sent role 3
+without PiP setup. Kernel `10adace3603b` at `0x66a030–40`
+preserved window 1 for that role. Image A `87f5f0cf1733` received
+`[1,6,1,port,port]` plus channel and region. With no PiP enable,
+23 IPP1 updates retained tag 0xfe, zero monitored writer luma
+address and empty slot 3. Supplying the usual PiP commands separately
+restored tag 0x12, three rotating addresses and 23 display posts at
+`0x9821`. No app-owned frame interface appeared.
+
+**Separate general capture control.** The O20 kernel at
+`0x682a40–60` supplies shared memory base +0x8000. In the 0x5e
+branch at `0x647ba4–cc/0x647de4–e8` the message carries eight
+bytes. Two firmware guests with a modeled address and enable reached
+`0xb9f02 → 0xb74f8` (VR360 mode). `0xb7532–3a` passed pending
+MAIN to `0xb43e4`. Both stopped at the fixture boundary before
+`0xb49b1`. The later stores to MAIN at `0xb755b/0xb7569` are
+static observations. This branch supplied no HDMI jack selector.
+
+### Can the HDMI receiver deliver its own frame queue?
+
+**No standard video queue on this C1 receiver.** In kernel
+`10adace3603b`, HDMI20 registration at `0xb319d0–e4` uses minor 12.
+The [offline check](../build.md#c1-capture-and-selector-checks) followed
+`0x1d26430 → 0x1d26b50` for file operations and
+`0x1d26778 → 0x1d267b8` for controls. The query at `0x793678`
+returned capabilities `0x80000001` and device capabilities 1 for both
+modeled revisions (0x24af/0x24b0), with chip and string helpers stubbed.
+That advertises video capture without streaming or read/write support.
+The file operations contain only open, release, ioctl and event polling
+(`0xb318e4`). Buffer request, query, queue, export, dequeue, creation
+and stream start/stop entries were empty at +0x160–188 and +0x1b0/1b8.
+
+Of 13 tables located by their querycap handlers, only VT (`0x1881898`)
+and GPS (`0x18820d8`) populated request, queue, dequeue and both stream
+controls. This check covers those tables only. See the [O20 archive](#what-does-lgs-public-o20-archive-show)
+under `include/` at `uapi/linux/videodev2.h:412,442,444,446`,
+`media/v4l2-dev.h:65,74` and `media/v4l2-ioctl.h:121–139`.
+
+### Can three or four windows supply frames without SUB0?
+
+**Candidate writer only.** C1 HAL `7dfc0463b0f1`, `HAL_VSC_SetQuadWinMode`
+at `0xaa158–78`, passes 1 or 2 to adapter `bc5d0041ac15` at
+`0x176058–6e → 0x1711a6 → 0xd10b2–be` (multi-window value 4),
+then selects submode 7 (QUADWIN) or 8 (TRIWIN) at `0xd3a5e–6c`. See
+[LG's enum](#what-does-lgs-public-o20-archive-show) at
+`include/de_kapi.h:2440–2454`. Kernel `10adace3603b` forwards
+the values at `0x63ece8 → 0x6433d8–f8` and
+`0x63de14 → 0x64a168–ac` on O20. The [ten cases](../build.md#c1-capture-and-selector-checks)
+started at the two firmware messages, 0x0c then 0x5a. The HDMI source,
+channel, region and unblank were supplied separately. No DVR request,
+picture enhancement calls or full service startup were modeled.
+
+For both jack orders and both layouts, image A `87f5f0cf1733` kept the
+sampled MAIN fields and opposite CVI2 selector across 23 IPP1 updates.
+The writer rotated through the same three bank 1 pairs as PiP. At
+`0x9819 → 0x9828 → 0x9872` neither display post was taken. Two display
+passes per update left the monitored GSC1 addresses empty. The first
+four decoded encoder fields stayed zero. The explicit disconnect sequence
+cleared the allocation and the next four modeled starts produced no IPP1
+task. This says nothing about outstanding transactions or client loss.
+
+Short controls isolated the submode. Multi-window value 4 with mode 0
+left addresses zero, mode 1 restored slot 3, and mode 7 still rotated
+addresses with multi-window value 0. No completed-frame handoff was found.
+
+### Does picture-by-picture bypass GSC1?
+
+**No in the modeled path.** The relevant C1 HAL call is
+`HAL_VSC_SetSubWinModeEx` at `0xaa520 → 0xb2468–b2`, control
+`0x982902`. Kernel `vsc_set_sub_mode` at `0x66a6b0–b8 → 0x66a8d4`
+sets both values to 2, submode first at `0x66a6dc`, multi-window
+second at `0x66a6f0`. The [four firmware cases](../build.md#c1-capture-and-selector-checks)
+started there with the same separately supplied HDMI inputs as above.
+
+IPP1 published slot 1 at `0x9831` and signaled bit 2 at `0x9859`.
+We manually scheduled the corresponding ND0 manager
+(`0x7d698 → 0x7d6cd–cf`). It consumed slot 1 at `0x7d0b5`
+and forwarded that pointer to slot 3 via `0x7d594 → 0x7d071 → 0x1ae3c`.
+With the wait at `0x7ce2c` modeled as satisfied, VSD reached
+`0xaa90` and GSC1 selected three successive pairs. With timeout
+instead, the pointer still reached slot 3 but all three GSC1 address
+words stayed zero across four updates in both jack orders.
+
+With the wait satisfied, disconnect cleared the separate ten-entry
+descriptor's base at `0x3fff208c + 24` and slot 3. GSC1 retained
+`0xa3392000 / 0x6427b000`. In both directions, reopening without
+further display service selected this same pair at
+`0xc900ae6c/0xc900ae8c` on update four. The extra stage changes the
+allocation and still leaves the [reader shutdown question](../device-tests/current-plan.md#sub0-reader-shutdown)
+open. These are simulated addresses and scheduler outcomes only.
+
+### Can either installed VTM helper consume the secondary writer?
+
+**Both requests selected MAIN feedback in simulation.** The installed
+adapter `bc5d0041ac15` has a source capture helper distinct from the
+[empty capture command](#does-the-installed-capture-command-reach-a-frame-producer).
+At `0xd9f54–0xda004` the first SetVTM request fixes the input and
+output dimensions at 3840×2160 and 960×540. With modeled width and
+height arguments of 1920 and 1080, varying the other argument values
+between 0 and 3 yielded identical 128-byte requests. Those are argument
+controls only. We did not assume any argument represented a jack.
+
+The separate HAL `7dfc0463b0f1` entry `HAL_VT_QUAD_Init` at
+`0xe08b4–0xe0986` used `HAL_VT_SetDefaultRegion` at `0xe0800–42`.
+With modeled capacity widths of 1920 and 3840 it requested 1920×1080
+and 3840×2160 input respectively, with 1920×2160 output for both.
+Neither request specified the independently selected port.
+
+**Common path.** [The private replays](../build.md#c1-capture-and-selector-checks)
+intercepted `0x40806158` at `0xd7d38` with a modeled open descriptor
+and cached capacity. Kernel `10adace3603b` ran from `DE_IO_SetVTM`
+at `0x6467f0` with a fresh client list, synthetic memory, process and
+allocation helpers and O20 callbacks `0x682958/0x6829c8`. At
+`0x646cb0` it sent 0x4d with the shared configuration and enable.
+Image A `87f5f0cf1733` reached `0xbcf5c` with IPP3 tag 0x61
+([feedback mapping](#can-ipp3-select-hdmi-1-while-hdmi-4-keeps-main)).
+The source helper gave the same result with MAIN alone and with the
+three- or four-window writer already rotating, in both jack orders.
+The QUAD helper gave it in all four capacity and jack combinations
+with the four-window writer active. These checks end at source selection.
+No frame was mapped or captured on the TV.
+
+### Which embedded image do the C1 flags select?
+
+**Image A if the embedded loader is used.** The [filtered C1 read](../device-tests/c1-journal.md#display-firmware-selection-flags)
+supplied the branch conditions for the [offline replay](../build.md#c1-capture-and-selector-checks).
+In kernel `10adace3603b`, `OS_ScanKernelCmdline` copies into a
+bounded buffer at `0x5fd938–50` and scans tokens at `0x5fd960–990`.
+Starting at `0x6847e0` with index zero and a fresh table each time,
+we modeled the scan and string helpers and stopped at `0x68486c`
+before the download call. The recorded conditions left
+`0x1883748` pointing to [image A](#o20-inset-processing).
+A year prefix of `20` without `y21` selected B at `0x684920–34`.
+Adding `y21` or omitting both options kept A.
+
+The running image remains **unknown**. The VSC loader at
+`0x667328–34/0x667568–74` considers the firmware option
+(`0x663a50–88`) and initialization state. At `0x667484–90` it
+can try the file loader before the embedded table. The status of
+`/var/firmware/pqefw0.bin` was inconclusive. Use A for the next
+offline trace. No additional power cycle for this distinction.
+
+### Does IPP1 completion give a client one frame?
+
+**No handoff in the traced tasks.** On [image A](#which-embedded-image-do-the-c1-flags-select)
+with the [three-window setup](#can-three-or-four-windows-supply-frames-without-sub0),
+the end interrupt at `0x2045c–e2` signals bit 5 of `0x3ffeea80`.
+The original fixture stopped there. [The extended check](../build.md#c1-dual-processing-replays)
+continued to the return at `0x20950`. Bit 12 of `0xc9014110`
+alone posted 0x20. Bit 12 of **a different status word**,
+`0xc9014010`, posted 0x80 to `0x3ffeea98` at `0x205b4`.
+Both posts required both inputs in this control. Masking the first
+event at `0xc9014114` suppressed it. Neither post carried an address.
+
+The IPP1 task waits for 0x10 at `0x79436`. At `0x792c2/0x7932f`
+it clears 0x20 via `0x21b04`. The middle wait at `0x792d2` used
+0x30 initially and 0x10 after row +0x28 bit 1 changed. With the
+fixture's picture-end status set, inserting separate end interrupts
+between updates or omitting those extra interrupts yielded the same
+three-pair rotation in both port orders. The initial modeled wait
+completion was present in both. The interrupt and two sampled display
+passes did not access the bank 1 descriptor. The writer read the
+address fields at `0x11b4d/53` for its two copies.
+
+At `0x1c60a–11`, the write count modulo three chose the next unit.
+`0x1c642–4d` cleared the top three bits of its status word.
+All eight synthetic bit patterns in both port orders allowed reuse.
+With picture-end bit 4 clear at `0xc90141f4` and the sampled counter
+at `0xc9014654` set to 64, twelve attempts per order returned
+−54 without a new pair. Setting the counter to zero let the next
+update reuse the first pair (`0x79334–51`). This is a timing check.
+No application release event was needed.
+
+### Can freeze protect the rotating buffers?
+
+**Only while the modeled window remains frozen.** The [known VAL command](#does-releasing-main-suppress-sub0)
+uses `[window,enable,0]` at kernel `0x66af8c–b8 → 0x649410–48`.
+In [six guest cases](../build.md#c1-dual-processing-replays), 0x53
+set pending bit 1 at `0xb634e`. On the next input update
+`0x1758d` set `0x3fffb8bc`, and `0x9dfa` skipped the write
+path. For all three starting pairs in both port orders, six updates
+left the writer address and count unchanged. Explicit unfreeze
+resumed at the next pair. A separate disconnect branch cleared the
+allocation with the flag still set. Reopening without sending
+unfreeze restored all three pairs within three updates. A stationary
+register cannot prove the hardware stopped using the old address.
+
+### Can both HDMI processing tasks advance independently?
+
+**Yes for simulated writer selection.** [Four runs](../build.md#c1-dual-processing-replays)
+used one guest each, both jack orders and both task orders. The
+three-window test sent MAIN and secondary source, timing and region
+messages with two synthetic 1080p60 signals. IPP0 and IPP1 started
+via `0x20094 → 0x201e6/0x20312` and ran at `0x79094/0x79420`.
+Each MAIN iteration reaching `0x84b4` received an extra modeled MAIN
+start through the same handler. This changed the secondary interval
+in the shared timebase. Use these runs for ordering, and the
+[corrected clock replay](#does-main-skip-every-other-input-pulse) for
+cadence. Neither models receiver lock, pixel transfers or bandwidth.
+
+MAIN programmed four distinct pairs at `0xc9016b0c/0xc9016e0c`.
+The secondary programmed three at `0xc901710c/0xc901740c`.
+No programmed base address matched between the sets. Withholding
+start events on each side for four updates stopped only that side's
+rotation. After both resumed, we forked the guest and disconnected
+one side per branch, still supplying both start bits. In all eight
+branches the remaining task advanced through its entire set during
+six updates. The disconnected task stopped waking. The MAIN close
+messages come from `c1-pip-visibility-20261217-001/visibility.py:230`
+(`d945489747b5`). The secondary used the prior full disconnect.
+Slot 9 received MAIN rows at `0x7ca1`. Slot 3 stayed empty.
+This result concerns the writers only.
+
+### Can both display readers advance together?
+
+**Verified in firmware simulation only.** The [dual reader replay](../build.md#c1-dual-processing-replays)
+kept both input tasks running and followed their separate histories
+through both display readers. This is the first check here that exercises
+both tasks, both readers and removal of each side in the same model.
+It uses [image A](#which-embedded-image-do-the-c1-flags-select),
+ordinary PiP commands 0x5a and 0x0c with value 1, two synthetic
+1920×1080p60 timing records and separate unblank requests.
+It deliberately reintroduces the SUB0 reader. **Unsafe to test on the TV.**
+
+At `0xac69` the display task read slot 9 and took the MAIN path
+via `0xae6e → 0xa82c → 0xa87f → 0x3864` (GSC0).
+At `0x3e8d` it sampled the recent write indices. A changed index
+could be remembered without applying it at `0x3ebd–c2`. A second
+pass reached `0x3ec5–f4`, followed by `0x4139 → 0x12090`.
+Slot 3 at `0xaa3e` supplied [GSC1](#o20-inset-processing).
+Both paths used the saved display field 120 and two modeled display
+passes per update. No display address or read index was injected.
+
+| Observation in all four jack and task orders | Result |
+|---|---|
+| MAIN at `0xc9007c2c/0xc9007e2c` | Four pairs. From update 4, each matched the preceding MAIN writer selection. |
+| Secondary at `0xc9007c4c/0xc9007e4c` | Three pairs. From update 4, each matched the secondary selection two updates earlier. |
+| Modeled window state | At update 8 the SUB dark bit cleared. At 17 the MAIN dark bit cleared. `0xc900c604` was 0x10 and `0xc900d8fc` was zero. |
+| Withhold each input's start events for four updates | Only the other side's writer and reader kept changing. Both resumed together. |
+| Disconnect each side separately from a copy of the running state | In eight branches the remaining reader cycled through its full set over six updates. The removed window went dark and retained its last address words. |
+
+These are address comparisons. A stale selection, missing pixel transfer
+or in-flight read cannot be excluded. There was no receiver acquisition,
+physical frame, service admission, hardware drain or client-loss test.
+The initial replay used identical centered rectangles.
+
+### Can the controller place the two HDMI windows side by side?
+
+**Yes for modeled window registers.** [Four placement cases](../build.md#c1-dual-processing-replays)
+covered both jack orders and both left/right assignments. A guest
+ran kernel `10adace3603b` from `0x66a3b0`, with wrapper calls
+stubbed and region control `0x40206139` intercepted at the dispatch
+boundary. Its two region payloads went to image A as 0x68 messages.
+On the 1920×1080 coordinate grid the windows were 960×540 at
+(0,270) and (960,270). These test rectangles preserve 16:9.
+
+The current rows and slot 9/3 records carried the requested sizes
+and positions at +0x138/+0x13c. Window position and size pairs at
+`0xc900c420/424` and `0xc900c450/454` matched both rectangles.
+So did the corresponding border fields at `0xc900c660–66c`.
+The position stores were at `0x1456a/0x145cb`, sizes at
+`0x1463e/0x1469f`. See [LG's O20 archive](#what-does-lgs-public-o20-archive-show)
+at `chip/o20/pe/reg/pe_vcp_reg_o20a0.h:2122–23,2134–35,2209–12`.
+Swapping the positions reversed the two output assignments.
+Both dark bits and mute reasons remained clear from update 17 through
+28, including three starts for each side alone. The visible output
+and actual HDMI concurrency on the C1 remain unknown.
+
+### Do HDMI 1 and HDMI 4 share receiver registers?
+
+**Separate in the saved driver.** The [earlier replay](#does-hdmi-1-produce-fresh-timing-for-sub0)
+supplied independent registers and lock flags. The [new replay](../build.md#c1-dual-processing-replays)
+ran kernel `10adace3603b` configuration, PHY dispatch, row initialization
+and the mapping loop at `0x6f5530`, `0x6f67e8`, `0x737f28` and
+`0x746c28–0x746ea0`. All 25 requested ranges were disjoint in each
+revision fixture. These [jack assignments](#what-does-the-native-callers-fixed-port-5-select)
+match the respective port rows in [LG's archive](#what-does-lgs-public-o20-archive-show)
+`chip/o20/hdmi20/hdmi21_cfg_o20.h:79–96,139–156`.
+
+| Jack / port | TOP at 0x24af / 0x24b0 | LINK | PHY PDC / POSTDR |
+|---|---|---|---|
+| HDMI 4 / 0 | 0xc9108000 / 0xc9100000 | 0xc9110000 | 0xc3311000 / 0xc3310000 |
+| HDMI 1 / 3 | 0xc9168000 / 0xc9160000 | 0xc9170000 | 0xc3317000 / 0xc3316000 |
+
+In both orders the drivers at `0x759040/0x759348` consumed modeled
+TOP +8, POSTDR +0xb0 and PDC +0xe8/+0xec. With powered rows and hot
+plug supplied, the two lock bytes (+0xe86) reached 1 together.
+Changing one clock from 14850 to 12345 left the other at 7425.
+Dropping and restoring each lock left the opposite clock and lock intact.
+Each LINK callback read its own +0x1588/+0x1594 markers.
+**Offline only.** The updates also issued register writes in the guest.
+This checks driver addressing with simulated electrical conditions.
+Simultaneous physical lock and video delivery remain unknown.
+
+### Can selecting HDMI 4 put HDMI 1 to sleep?
+
+**No idle request for either activated input in the modeled decision.**
+The [boundary controls](../build.md#c1-dual-processing-replays) used
+the kernel image's initial 10000 tick threshold, before the [O20 open
+override](#which-ports-does-o20-scan). In both orders and revisions,
+`0xb31694` selected both ports. At `0x74e518 → 0x74e538 → 0x74ee28`
+each activation flag reset its own idle counter at +0x1044.
+
+We also entered the final decision at `0x7521dc` assuming all earlier
+idle conditions passed and state +0x1048 was 1. Before selection, 148500
+at +0xfc advanced the seeded counter to 10001 and requested low power
+at `0x75017c`. The 74250 control failed the 80000 cutoff at `0x752444–70`.
+We intercepted the request before any power action. With the image
+default at configuration +0x3e0c, a nonzero shared word at `0x229531c`
+reset the counter even for an inactive port. Selecting both inputs then
+disconnecting each via `0x793730` produced 1, 2, 3, 4 in that word
+(`0x73a2d4–0x73a318`). Resume initialization cleared it at `0x737fc4`.
+It cannot count live ports. These are isolated branches with synthetic
+timing, not a measured idle duration.
+
+### Which ports does O20 scan?
+
+**Both target ports in all six configurations.** In kernel `10adace3603b`,
+the O20 open branch at `0x746960 → 0x747224 → 0x74724c` cleared
+the threshold at `0x1d18a48+0x384c` for both 0x24af and 0x24b0.
+The later revision check at `0x7471c0` skipped the other chip family's
+settings. With the threshold zero, `0x74e41c–20` skipped the request
+even with a seeded count of 10000 and no activation.
+
+In the [scan replay](../build.md#c1-dual-processing-replays) command 33
+at `0x753c30 → 0x754118 → 0x754930–68` used the configured five rows
+minus one for simulated display options 0 and 1, all five for option 2.
+The loop at `0x74e3c0` called the 5 V check at `0x74e4d4` for every
+expected row. TOP +0x10 bit 20 at `0x73db6c–9c` tracked both simulated
+cables, each alone and neither across 24 scans. After sampling, the guest
+jumped to the next iteration at `0x74e498`. Driver startup fragments,
+a modeled clock and an option stub cannot identify the live configuration
+or establish that both receivers power up and train together.
+
+### Does attaching the second port power down the first?
+
+**Neither modeled order displaced the first port.** In [four guest
+runs](../build.md#c1-dual-processing-replays) on kernel `10adace3603b`,
+both rows started with power, cable and hot plug flags clear.
+The following fragments ran for each port in turn.
+
+- `0x74e4b0 → 0x74e56c → 0x74f9b4` detected simulated 5 V and
+  enabled the selected PHY. TOP +0x90 bit 0 rose.
+- The attach tail at `0x745ae0–0x745b20` set +0xe93 and +0xe9a.
+  At `0x74e680 → 0x74f578 → 0x759288` the guest consumed the
+  pending attachment and ran PHY initialization. Hot plug at
+  `0x74f658 → 0x7385c8` set +0xe94 and the hot plug getter returned 1.
+- Each sequence through hot plug wrote 83 distinct mapped addresses
+  at 0x24af or 104 at 0x24b0. All observed accesses to the 25 mapped
+  ranges stayed inside the current port's banks. Supplying the
+  [clock and lock inputs](#do-hdmi-1-and-hdmi-4-share-receiver-registers)
+  after each attachment gave two set lock flags and distinct clocks.
+  Dropping one 5 V signal through `0x74ede4 → 0x74ee20` cleared only
+  that port's power bit. Its cached flags remained set at that boundary.
+
+**Limits.** This isolates the power and hot plug steps. It omits the
+full cable handler, link reset, audio and actual link training.
+The loss check stops before disconnect cleanup. Neither receiver power
+nor cached status alone establishes ongoing signal delivery.
+
+### Can we observe fresh packets on both HDMI inputs?
+
+**Host verified, TV pair unknown.** Extend the [HDMI 1 observation](#passive-hdmi-1-timing-on-home)
+to two RAM interrupt reports. Use only `/proc/lg/hdmi20/port3/isr`
+and `/proc/lg/hdmi20/port0/isr` in that order. On kernel
+`10adace3603b`, entries `0xe52e88/0xe52828` reference file operations
+`0xe556a0/0xe55928`. Open at `0x6fb410/0x6fbb90` selects
+`0x6fcf90/0x6fcff0`. Each passes its own port to
+`0x6f7ea8 → 0x73d7d0`. The [paired replay](../build.md#c1-dual-processing-replays)
+ran those callbacks with simulated sequence output. Both emitted 177
+rows from their own receiver data, without mapped register reads or
+observed non-stack writes. The AVI packet interrupt increments
+counter 109 at +0xa50 (`0x75d3c8–e0`).
+
+The original filter exported only two counts. The [current check](#can-link-changes-disqualify-a-paired-sample)
+also tracks link changes. On each revision, three paired samples distinguished two rising
+counters from either one stalling or one resetting. Eight invalid pairs
+per revision failed without output. This can support fresh packet
+activity across overlapping intervals. Reports are sequential, and
+interrupts may be masked. It cannot prove simultaneous pixel transfer,
+receiver ownership or a moving image. No TV samples in this step.
+[Collection conditions](../device-tests/current-plan.md#paired-receiver-activity).
+
+### Can one AVI interrupt increment both port counters?
+
+**No in the replay.** For kernel `10adace3603b`, the [registered
+handler replay](../build.md#c1-dual-processing-replays) intercepted
+IRQ registration at `0x757758`. Port 0 supplied IRQ 107, wrapper
+`0x7582e8` and row 0. Port 3 supplied IRQ 116, wrapper `0x758360`
+and row 3. The common handler at `0x757768` checked the row index.
+The wrappers share dispatch code, while LINK reads and receiver
+stores stayed within the selected port in both orders.
+
+At revision 0x24b0 the open branch at `0x7471c0 → 0x747740–68`
+set the packet unit 2 mask to `0x813800`. Initialization at
+`0x75de88` copied it to the dispatch table and both LINK +0x50a4
+registers. With modeled LINK +0x5000 bit 10 and +0x50a0 bit 11,
+`0x75e514–60 → 0x75d190 → 0x75d3c8–e0` incremented only the
+addressed +0xa50 counter. Omitting either bit or passing the opposite
+row gave no increment. At 0x24af the same initialization left the
+mask zero. Even the positive stimulus gave no increment.
+
+A rising count supports activity on that receiver. A flat count
+cannot exclude it. The [earlier HDMI 1 counts](../device-tests/c1-journal.md#hdmi-1-timing-on-home)
+show that at least port 3 counted on that occasion. The live interrupt
+mask and the outcome for port 0 remain unknown.
+
+### Does the firmware enable both input interrupts?
+
+**Yes in the image A guest.** The [first dual replay](#can-both-hdmi-processing-tasks-advance-independently)
+supplied an unmasked input interrupt. This [dispatcher replay](../build.md#c1-dual-processing-replays)
+ran the setup fragments at `0x892a0`, `0x89e8c` and `0x89c48(1)`.
+See the interrupt initialization and enable calls at `0x117be2–ea`,
+`0x117b57–5c`, `0x117e83–85` and sync setup at `0xbd3cf`.
+The guest retained the firmware's masks for input, nested waits and
+display. It started aggregate dispatch after timekeeping at `0x214d1`
+and stopped at `0x215ee`. This is a partial startup model.
+
+- The source messages cleared input mask bits 0 and 1 in turn at
+  `0x89515`. The two sync controls at `0xc9014020/2c` held low
+  selector values 0 and 0x20 (`0xe817/0xe861`). Compare the relative
+  fields in [LG's O20 archive](#what-does-lgs-public-o20-archive-show)
+  `chip/o20/de/de_ctr_reg_o20a0.h:2252–54,2293–95,4167–74`
+  and base in `chip/o20/os/linux_platform.h:43`. This does not trace
+  electrical sync to a generated start pulse.
+- With both local causes supplied, aggregate status bits 1 and 11
+  at `0xc9026060` gated IPP and display respectively against
+  `0xc9026064` (`0x21575–80/0x215b9–c4`). Both bits posted flags
+  2, 16 and 4. Neither bit posted anything. Disabling 0x10 or
+  0x11 via `0x894c4` suppressed just the associated input flag.
+  Calling `0x89c48(0)` suppressed display while both inputs continued.
+- Both jack orders and both task orders retained two rotating readers.
+  These 31-step sequences share the earlier extra MAIN pulses.
+  They verify dispatch and address selection only.
+
+### Can the two input clocks differ?
+
+**Yes in simulation.** The extra MAIN pulse in stages 122–124 and
+131 advanced time by 16667 µs on each pass. This doubled the interval
+between secondary starts. With both nominally at 60 Hz the secondary
+interrupt estimate fell to 2999 in hundredths of a Hz.
+
+The [clock replay](../build.md#c1-dual-processing-replays) scheduled
+both inputs and a 120 Hz display on one 600 Hz timebase, continuing
+other events during MAIN waits. For 60/60, 60/50 and 50/60, the two
+CVI estimates (+0x0a) matched the supplied rates and the interrupt
+estimates (+0x18) were within 0.01 Hz. Both readers advanced. This
+first run consumed the MAIN event on every wait and halved its
+write count even with an immediate timeout control. The
+[next replay](#does-main-skip-every-other-input-pulse) corrects that
+assumption. Neither run measures TV frame rate.
+
+### Does MAIN skip every other input pulse?
+
+**No in the corrected PiP replay.** Image A initializes both event
+groups with options zero at `0x73894–ae → 0x118274`. Neither the
+waiting thread nor the wake path clears matches unless option bit 4
+is set (`0x21e06–11`, `0x21acc–da`). In the guest, waiting for 2 with
+6 pending left 6. The option 16 control left 4. The wait wrapper at
+`0x73b79` also clears for argument bit 2. IPP1 requests this at
+`0x79430`. MAIN passes zero, clears 2 explicitly at `0x8497`, then
+waits at `0x84b4`. Its new flag satisfies `0x78c03` and the next
+`0x790ad` until the next explicit clear.
+
+The [replay](../build.md#c1-dual-processing-replays) used both
+100-byte format messages from the saved kernel (`0x66c038`, observed
+at `0x643988`) with synthetic 1080p timings. Each writer programmed
+one luma address per scheduled input period after startup. MAIN
+repeated its initial address twice. Each display reader then followed
+its own ring in order. Counts over 800 ms include startup.
+
+| MAIN / secondary | Hz | Writer stores | Reader address changes |
+| --- | --- | --- | --- |
+| Either order | 60 / 60 | 46 / 47 | 41 / 43 |
+| HDMI 4 / HDMI 1 | 50 / 60 | 38 / 47 | 33 / 43 |
+| HDMI 1 / HDMI 4 | 60 / 50 | 46 / 39 | 41 / 35 |
+
+The model supplies interrupts, a secondary completion and immediate
+task scheduling. Address selection alone cannot establish that the C1
+can sustain two pixel streams or retire the SUB0 buffers safely.
+
+### Does IPP4 give the app another frame path?
+
+**No handoff in the M1 HDR manager.** Image A's MIF report at
+`0xad5d0–621` uses names at `0x5035837c` and address getters
+`0x8dbe4/0x8dd24`. IDs 6 and 21 match the MAIN and secondary
+writers. IDs 19 and 20 match the OSC0 and OSC1 readers.
+The [offline check](../build.md#c1-dual-processing-replays) sampled
+IDs 0–50 after each of three successive pairs, in both jack orders
+and submodes 1, 7 and 8. In 7 and 8 no sampled read pair matched
+the secondary writer. PiP used OSC1. This covers reported addresses
+only. A getter returning zero need not represent an idle interface.
+
+`0x7b700` copies the secondary row, sets tag 0x63 and tests
++0x14 bits 21–23 at `0x7b7df–e8`. All ordinary samples gave zero
+and skipped the address call. Setting the field to 4 in a separate
+guest took `0x7b9ff → 0x7ab60`. It reused descriptor `0x3fff2564`
+and programmed the same secondary pair at `0xc9016b2c/0xc9016e2c`
+(`0x11f3b/42`). ID 49 is **MIF_W_G0_CAP**. Both simulated outcomes
+of the later picture-end wait at `0x7aa75` left that pair selected.
+This manually scheduled branch offers another writer to the same
+addresses. No concurrent access or real HDR mode is established.
+
+### Can ND1 read the secondary HDMI writer?
+
+**Only in a forced recorder control.** The [ND1 replay](../build.md#c1-dual-processing-replays)
+tested both jack orders at three successive rotations for PiP, three
+and four windows and the [synthetic DVR 1 path](#can-the-encoder-use-cvi2-without-a-sub0-display).
+MAIN and secondary writers advanced together. The display reader
+for MAIN remained selected. Only PiP selected OSC1.
+
+No IPP1 post woke ND1 (`0x9849–59 → 0x7e063–76`, group
+`0x3ffeeaf8`, mask 2). The nonzero format branch cleared +0x24
+bit 29 at `0x8b9e–a9`. The ND1 manager also checks bit 29 or
++0x14 mask 0x180000 at `0x7dfc5–d4`. Even directly scheduling
+`PQE_ND1_SetAddr` with that input row stopped at `0x7d787`
+because +0x24 bit 21 was set (`0x88f9–0x8924`).
+
+Clearing only bit 21 **in a guest copy** let the routine select
+descriptor `0x3fff22f8` at `0x7d85f–7e`. MIF ID 22 then read
+back the preceding DVR writer pair at `0xc901702c/0xc901732c`.
+This descriptor differs from the three-window pool at `0x3fff2564`.
+The other modes did not yield their writer pair. No application
+handoff, supported request or physical read follows from this control.
+
+### Does the H1 image helper receive the encoder input pair?
+
+**No matching publication in the traced producer.** In kernel
+`10adace3603b`, `venc_ioctl` calls `H1EncodeGetFrameImage` at
+`0x9ddaa0`. After the [shared event](#does-an-h1-event-protect-a-frame-through-close),
+the helper expects a per-channel record with stride 0x2b8 and
+the pair at +0x1f8 (`0x9e27b8–e4`). We did not invoke the helper
+or map any frames.
+
+The [producer replay](../build.md#c1-dual-processing-replays) ran
+H1 initialization and first open at `0x9e1d28/0x9e1f40` with
+allocation, synchronization, hardware and work queue services
+modeled. The helper's base slot was passed as an initialization
+key to two mutex calls and a wait queue call. Open allocated a
+0x2b0-byte context and linked it to the device at `0x9e1fb4–c8`.
+The interrupt used that list and wrote the pair at context +0x26c.
+Across four mailbox sequences, including two with delayed work,
+we saw no producer stores to the helper's base slot or the context
+region +0x1f8–20b. The worker received the latest queued pair.
+An event in this model establishes no image delivery. Keep this
+interface out of the device plan.
+
+### Do AVI or sync counters prove receiver lock?
+
+**No.** In the [interrupt controls](../build.md#c1-dual-processing-replays)
+with receiver activation, cable, hot plug, PHY lock, clock and published
+dimensions zero, an injected AVI cause still advanced counter 109 at
+0x24b0 on either port. The increment precedes the packet storage
+call (`0x75d3c8–e0`). This tests the driver's dependency on cached
+state. It cannot say which causes real hardware generates without lock.
+
+Both modeled revisions initialized LINK +0x5054 to 0x5f302. At
+`0x75d840–44` that mask excluded bit 0, the ordinary VSYNC counter
+61, and included bit 1, threshold counter 60 (`0x75dae4–0x75db08`).
+Injecting each cause on each port advanced only the latter. This
+is consistent with [the earlier zero VSYNC count](../device-tests/c1-journal.md#hdmi-1-timing-on-home).
+Keep the paired test limited to packet activity. No additional TV
+reads or changes to interrupts.
+
+### Does the receiver loop publish both sizes before selection?
+
+**Yes with both simulated signals locked.** The [six cold starts](../build.md#c1-dual-processing-replays)
+used the [receiver loop](#does-hdmi-1-produce-fresh-timing-for-sub0)
+with separate VMON inputs for HDMI 4 (720p60) and HDMI 1 (1080p60).
+In two runs neither port was activated, two selected only one and
+two selected both in opposite orders. In every case both dimensions
+started at zero and appeared on scan 24 via `0x7518dc`. In the four
+cases with at least one selection, the periodic display task sent
+formats for the selected windows. No scan proves the hardware powers
+or locks both links.
+
+We then removed the supplied lock and clock on one side and changed
+its modeled monitor size. For 12 scans its old size **and** stability
+count 24 persisted without new monitor width reads. The other side
+kept sampling. Restoring lock reset the affected count on scan 38.
+Only that row published 1600×900 on scan 62. Cached dimensions alone
+cannot establish that either source is still live.
+
+### Can two different input sizes reach the display together?
+
+**Yes at the address and window registers.** The [linked replay](../build.md#c1-dual-processing-replays)
+used both jack orders and swapped the supplied 720p60 and 1080p60
+signals. Both inputs were selected before the first receiver scan.
+The control guest supplied source and submode messages in order
+(0x52, 0x5a, 0x0c, 0x52). The periodic task after scan 25 supplied
+each 36-byte filter and 100-byte format message at `0x64393c/88`.
+Image A dispatched those pairs before the two [regions](#can-the-controller-place-the-two-hdmi-windows-side-by-side)
+and unblank requests. Each region used its actual modeled input size.
+We supplied matching CVI measurements and the [corrected schedule](#does-main-skip-every-other-input-pulse).
+
+In all four cases, each row at +0x184 held its input size, both
+960×540 rectangles matched the side-by-side request and both
+mute reasons were clear by 400 simulated ms. The MAIN writer used
+three pairs at 720p and four at 1080p. The secondary used three
+in either case. The counts matched descriptor +0x30 bits 2–5 at
+`0x3fff0ac0/0x3fff2564`. From 200 to 450 ms both reader sets
+matched their respective writer sets, with at least twelve changes
+each and no shared base. This covers selected command boundaries.
+It does not establish scaling quality, DMA completion or a TV picture.
+
+### Does HDMI 4 keep advancing when HDMI 1 loses sync?
+
+**Yes in two simulations.** HDMI 4 kept MAIN throughout. HDMI 1
+started on SUB0 at 1080p60 or 720p60, lost its modeled lock and
+clock, then returned at the other size. The [loss replay](../build.md#c1-dual-processing-replays)
+withheld secondary starts and ends, ran the periodic format task
+after 12 receiver scans and again after 1 and 25 scans of restored
+lock. It forwarded the filter and zero-size message, no change,
+then the new format. We kept the region and enabled secondary starts
+again only after the new format. No source reset or disconnect.
+
+- Input pulses stopped after 450 simulated ms. The next display
+  pass at 458.3 ms selected **one more previously written pair**.
+  That pair stayed selected through the gap. This happened even
+  in the control with the secondary task unscheduled.
+- On a modeled timeout at `0x79436`, the task took the error path
+  at `0x7947c–81 → 0x794d9`. We supplied 11 timeouts spaced 38
+  scheduler ticks apart, treating the wait argument 62 as ms and
+  rounding up. At 516.7 ms the display changed from 0x10 to 0x90
+  with reason 0x03ec0000. Without those timeouts it stayed at
+  0x10 with no reason. MAIN kept rotating with its dark bit clear.
+- After resuming starts at 1200 ms, the secondary read address
+  changed at 1258.3 ms, **before** its dark bit cleared at 1333.3 ms.
+  It returned to three pairs and the new input size at +0x184.
+
+These are ordered register observations under a supplied schedule.
+Signal loss and darkness cannot stand in for read retirement.
+Physical behavior and elapsed times remain unknown.
+
+### Can the browser select a second HDMI texture?
+
+**Candidate only.** A [signage app](https://github.com/jusii/LGLocalRemote/blob/9ffbee38b35658c8017de306a595851fabdca119/app/index.html#L94-L116)
+adds `texture` to an external input. The saved C1 browser (`libcbe.so`,
+`2eb542f9011c`) has a texture path. Only render mode 2 reached the copy
+branch at `0x3295032` in six offline cases. The setter at `0x3296aa4`
+forwarded the flag at player +0x58, logging VTG for 0 and VTV for 1.
+
+Separately, the VR360 initializers at `0x82adb4` and `0x82aec4` requested
+location/region 0/1 and 2/0 respectively. Both created window 0 in a
+stubbed run stopped at resource acquisition. Neither call supplied a jack.
+The signage attribute, player flag, initializer selection and kernel plane
+are separate boundaries. No evidence connects all four on this TV.
+No live browser, capture or resource request ran.
+
+### Which HDMI input does VTV return?
+
+**MAIN in all four offline cases.** The [plane replay](../build.md#c1-dual-processing-replays)
+used both jack orders and both assignments of 720p60 and 1080p60.
+O20 plane 0 at `0x670228` built five 960×540 requests and three
+1920×1080 entries at `0x66dbc0`, then sent `0x5e [shared,2]`
+through `0x682a40 → 0x64b3c8`. The host stopped before the wait.
+
+In image A, `0xb6f00` consumed that request on MAIN. All 32 calls per
+case sampled at `0xb7222` had the MAIN selector and dimensions.
+`MCU_DE_IO_RunVR360` copied five pairs from `0x3fff0afc` into the
+reply at +0x1f8 (`0xb730e–84`). They matched all five MAIN writer
+pairs and none of the three secondary pairs. The display flags changed
+after the request at 450 ms and returned to their prior values by
+850 ms in every case. The replay assumes coherent memory, modeled
+clocks and a synthetic shared page. No physical blanking, pixel content,
+complete browser call chain or safe release was verified.
+
+### Does FPP publish the secondary writer pool?
+
+**No supported handoff found.** In [eight replays](../build.md#c1-dual-processing-replays)
+with both jack orders and modes 1, 7, 8 and synthetic DVR 1,
+all 64 calls at `0x86f8` passed MAIN (`0x3fffca88`) to `0xc5760`.
+The FPP page pointer at `0x5035d900` was unset in this fixture.
+Giving the routine a synthetic page and the secondary row instead
+returned −1 at `0xc59ba` because the row failed the +4 mask 0xf00.
+
+Isolating the table copy at `0xc58e1` after lifecycle calls selected
+the same four MAIN pairs for both HDMI tags. Only a forced tag 0x20
+in a separate guest selected `0x3fff2334` at `0xc599b`. This gave
+the three secondary pairs in synthetic DVR 1 and zero entries in
+the other modes. The separate IPP_X refresh (`0x1b889–9b → 0xc5704`)
+used `0x3fff280c` when forced on and returned no matching pair.
+None of these copies takes a frame lease. Actual FPP setup on the
+C1 remains unknown.
+
+### Can paired status confirm fresh receiver timings?
+
+**No.** Both port readers distinguished modeled lock loss, but both
+could still report the old rate after lock returned. The [paired replay](../build.md#c1-dual-processing-replays)
+connected timing cache snapshots from the receiver loop to the two
+status renderers (`0x6fd888/0x6fd828 → 0x73cb10`) using separate
+simulated clock and lock banks on both O20 revisions. No report wrote
+outside the guest stack. The callbacks also read live register banks,
+unlike the RAM-only interrupt reports.
+
+With equal clock rates across a size change, pending and stable sizes
+disagreed for 24 scans after relock. With a 60 to 50 Hz change at the
+same clock and no new AVI metadata, the loop read the changed total
+width at LINK +0x1588. Both rows 9 and 14 still printed the old total
+and 60 Hz through scan 65. The stable count stayed at 24. Row 9 uses
+the pending record rather than a new measurement. The timing fixture
+omits other interrupt causes and supplies clock and lock externally.
+Keep the paired TV procedure limited to interrupt counts.
+
+### What tells the receiver about a new rate at the same clock?
+
+**A changed AVI video identification code (VIC) worked in the model.**
+The [six cases](../build.md#c1-dual-processing-replays) supplied 720p or
+1080p on the secondary input, both inputs selected, no loss of lock.
+Only the secondary timing changed from 60 to 50 Hz at scan 38.
+Synthetic AVI frames used VIC 4 → 19 or 16 → 31. See the [LG O20 archive](#what-does-lgs-public-o20-archive-show),
+`core/hdmi20/hdmi21_engine/hdmi21_rx_snps_pdec.h:164–168`, and
+kernel `0x741150` for the rate codes.
+
+The B0 interrupt handler at `0x75d3c8–e0` advanced counter 109.
+`0x75fa50–c0` stored the AVI record from LINK +0x1200–1210.
+The fixture transferred those 19 bytes to the receiver guest without
+other interrupt side effects. `0x739c98–a0` picked up VIC at +0x20f.
+When the new VIC arrived immediately or four scans later, only the
+secondary row reset its count. The first poll at that change sent
+a zero-size format. The poll 24 scans later sent the original size
+with 500 replacing 600 in the upper half of word 22. MAIN sent no
+replacement. Repeated old VICs left the reported 60 Hz unchanged,
+even though both counters reached eight in every case. The latter is
+an inconsistent-input control. Do not infer the physical rate from
+counter increases. No packet files or hardware were accessed.
+
+### Can the secondary reader change cadence without stopping MAIN?
+
+**Yes in image A with supplied clocks.** The [cadence replay](../build.md#c1-dual-processing-replays)
+applied the [receiver messages](#what-tells-the-receiver-about-a-new-rate-at-the-same-clock)
+to the paired display model. At 500 ms only the secondary CVI pulses
+changed from 60 to 50 Hz. HDMI 1 at 1080p with immediate VIC and
+HDMI 4 at 720p with delayed VIC both temporarily set the secondary
+dark flag. With stale VIC on HDMI 1 the flag stayed clear.
+
+In all three runs the MAIN luma writer advanced at 60 Hz across the
+transition. Between 1200 and 1500 ms the MAIN reader at `0xc9007c2c`
+changed address 18 times and the secondary at `0xc9007c4c` changed
+15 times. The sampler uses one scan per 20 modeled ms and a 120 Hz
+display schedule. Measured address changes are independent of whether
+the picture is visible. The guest supplies CVI measurements separately
+from the driver. This is no proof of a physical signal or safe shutdown.
+
+### Does simulated 4K MAIN displace HDMI 1?
+
+**No in the two [paired replays](../build.md#c1-dual-processing-replays).**
+HDMI 1 stayed at 1920×1080p60. With HDMI 4 at 3840×2160p60,
+the ARM64 guest sent 594000 in format word 23 for MAIN and
+148500 for HDMI 1. In image A the MAIN row at +0x184 and +0x18c
+held 3840×2160. At +0x194 it held 1920×1080. The words at
+`0xc9014434/38` showed the same size transition. At 1080p60
+on both inputs both words held 1920×1080.
+
+Both runs selected the same four MAIN pairs and three distinct
+secondary pairs. Each reader cycled through its own set with the
+two 960×540 regions in place and both dark flags clear by 400 ms.
+The model supplies monitor timing, effective clock and CVI inputs.
+It does not establish the PS5 output mode, link negotiation, image
+quality, available memory bandwidth or safe buffer release.
+
+### Do the HDMI clock and data selectors agree?
+
+**Yes in the B0 guest.** The [two-way check](../build.md#c1-dual-processing-replays)
+matched three separate paths on C1 03.53.45.
+
+| HDMI input | Receiver and clock index | CVI data code | Link metadata word |
+|---|---:|---:|---|
+| HDMI 4 | 0 | 0 | `0xc902608c` |
+| HDMI 1 | 3 | 6 | `0xc9026098` |
+
+Kernel `0x9eacf4–0x9ead0c` mapped the clock block. In both port
+orders, `0x6813cc–440` kept CVI0/1/3 on MAIN while CVI2 took the
+second clock at `0xc930500c`. See [LG O20](#what-does-lgs-public-o20-archive-show)
+`chip/o20/sys/o20a0/cvi_syn_o20a0_reg.h:79–100` and
+`chip/o20/pe/reg/pe_cvi_reg_o20a0.h:7–21`. The latter names data
+bits 14–17. Image A table `0x502028ec` gave 0/2/4/6/10 for ports
+0–4. The kernel MAIN check `0x7525c0–0x7526b0` decoded all five
+uniquely. Substituting clock index 3 as the data code matched no port.
+
+The receiver's metadata setter `0x73fde0` and firmware link reader
+`0x882d0` agreed on all five words. Replacing either marker in the
+guest changed only the corresponding result. We called that reader
+directly with each CVI selector. This verifies numbering and register
+routing only. It cannot verify simultaneous pixels or clock edges.
+
+### What happens when MAIN occupies the secondary scaler?
+
+**HDMI 1 stalled in every occupied case.** The [C1 replay](../build.md#c1-dual-processing-replays)
+started from [4K60 plus 1080p60](#does-simulated-4k-main-displace-hdmi-1).
+We supplied the [display service decision](#hdmi-4-startup-replay)
+as a separate input. At modeled revision 0x24b0, MAIN control
+`0x982910` reached `0x666788 → 0x666864 → 0x66b7a4`. The secondary
+state at `0x215fba8+0xd4` was 1, so the explicit window close for state
+2 never ran. Request `0x40046134` reached `0x63de14 → 0x64a1ac`.
+Setting the control sent `0x5a [9]`, clearing it sent `0x5a [0]`.
+See [LG O20](#what-does-lgs-public-o20-archive-show) `include/de_kapi.h:2441–2455`.
+
+| Image A command order | Secondary writer | Secondary display |
+|---|---|---|
+| Set occupied at 60 Hz | Inactive tag 0xfe | One pair, dark |
+| Clear occupied | Still 0xfe | Still dark |
+| Reapply PiP mode, multi-window and HDMI 1 source | Tag 0x12, three pairs | Three pairs, dark bit clear |
+| Send 4K120 format, then occupied | Inactive tag 0xfe | One pair, dark |
+| Send occupied, then 4K120 format | MAIN companion tag 0x11, four pairs | One pair, dark |
+| 4K120 timing alone with PiP retained | HDMI 1 tag 0x12, three pairs | Three pairs, dark bit clear |
+
+The last three cases started independently from the same 60 Hz state.
+Each count covers the final 20 updates. MAIN selected four pairs in
+every case. Only the occupied-first transition reached the merge open
+at `0x79031`. Both rows then held 1920×2160 at +0x184 and the second
+writer's luma address tracked MAIN plus 2400 on every sampled update.
+Seeing two active writers can therefore mean **one** HDMI source.
+
+Timing words, pulses and service requests were modeled. The
+[HDMI plug-in](#when-does-hdmi-signal-mode-block-video-notifications)
+can require the scaler before publishing a signal. This replay cannot
+establish actual command order, automatic restoration, pixels or read
+completion. Use fixed 60 Hz without VRR or FreeSync as the first
+paired picture baseline if that trial becomes safe.
+
+### Does releasing the secondary scaler restore HDMI 1?
+
+**No automatic recovery in the [paired driver and firmware replay](../build.md#c1-dual-processing-replays).**
+After [mode 9 cleared](#what-happens-when-main-occupies-the-secondary-scaler)
+at fixed 60 Hz, each of three groups of 25 receiver scans and one
+display poll (`0x66c038`) still queried 3840×2160 on port 0 and
+1920×1080 on port 3. None sent a new command. A change to 720p60
+on HDMI 1 produced filter and format messages, but the row stayed
+inactive. The kernel's `v4l2_vsc_keep_submode` at `0x66bf90` has a
+direct caller in the diagnostic write path (`0x637ed4`). Its value
+4 submits zero at `0x66bfc4`. Leave diagnostics alone.
+
+Reissuing the same window property and source in the kernel guest
+produced `0x5a [1]`, `0x0c [1]`, `0x52 [1,6,1,3,3]` in that order.
+From the same released state only that sequence restored tag 0x12,
+three rotating secondary pairs and both dark bits clear. Window
+settings alone, source alone and the source sent before the window
+settings all left tag 0xfe, one selected pair and SUB dark. MAIN kept
+four pairs in all five cases. This isolates an ordering requirement
+in the tested commands. Actual service retries and buffer safety
+remain unknown.
+
+### Can repeated video updates clear PiP?
+
+**A repeated free state sent no reset in this helper.** In
+[16 C1 service cases](../build.md#c1-dual-processing-replays) we
+supplied the requested flag at `doOccupySubScaler` (`0x64a28`) using
+saved videooutput `e3f86a398e68` and Starfish `344afde92a52`.
+The call sites in video updates and disconnect are `0x6de12` and
+`0x6f4c2`. Nonzero sink ID 1 left before the getter in all eight
+controls. MAIN read `0x982910` via `0x1bc84 → 0x1550c`. With a
+successful read, only a change between 0 and 1 reached
+`0x1bc20 → 0x1545c`. With a simulated read error the helper used
+zero, so a clear request never reached the setter. Service messages
+alone cannot confirm that the scaler became free.
+
+The guest supplied virtual dispatch, logging and ioctl results and
+stopped at response construction. No source or PiP setup was issued
+by this helper. [Recovery](#does-releasing-the-secondary-scaler-restore-hdmi-1)
+would have to come from elsewhere. No live control was used.
+
+### Does display suspend acknowledge GSC1 shutdown?
+
+**No acknowledgment in the C1 driver path.** In [32 saved-kernel cases](../build.md#c1-dual-processing-replays)
+at 0x24af and 0x24b0, `DE_HAL_Select_Chip` installed row 4 at
+`0x64bdd0` with reset at `0x64be6c–8c`. `DE_suspend` called it
+with 1 at `0xb2c604–08 → 0x64cbc0`. The entire O20 target at
+`0x6828a0–a4` returns zero without a register access. The caller
+checked the subsequent save result at `0xb2c610`.
+
+The save loop copied ten device records and their input data. With
+`0x2146884` set, resume tried the first device at `0x640744 → 0x63b29c`.
+Only an enabled MAIN generated a source call, always window 0 at
+`0x63b350`. An enabled second row alone generated none. With
+the flag clear, `0xb2c5b0` skipped the resource resume. We supplied
+the records, IPC availability, allocation, logging and successful
+lower device calls. Both firmware reload and initialization were
+stubbed on the unavailable branch. No power transition was performed.
+
+The separate O20 bus suspend callback `0xa29ad4–d8 → 0xa2a4d8`
+copies seven mapped words (+0x24 through +0x3c) per present
+[MPRO](#do-we-have-a-gsc1-transaction-trace) row at `0xa2a518–54c`.
+[LG O20](#what-does-lgs-public-o20-archive-show)
+`chip/o20/sys/o20a0/gsc_syn_o20a0_reg.h:18–56` describes clock,
+reset and clock checks. None establishes a block on new requests
+and completion of outstanding reads. Keep power operations out of
+the cleanup procedure.
+
+### Do the extra HDMI allocations protect the secondary frames?
+
+**No in the [O20 allocation replay](../build.md#c1-dual-processing-replays).**
+The driver has two dynamic pools named `de-btbuf-m0` and
+`de-btbuf-m1`, separate from the [boot reservation](#can-sub0-have-a-permanent-exclusive-pool).
+At `0x649064` a nonzero window bypassed the allocation. In 24
+cases spanning both modeled revisions, both jack orders, two size
+settings and three delays, secondary HDMI first allocated neither.
+Opening MAIN requested two 5 or 20 MiB blocks with 1 MiB alignment
+(`0x6491b8 → 0x683e6c/90`). Clearing MAIN while the other input
+was still selected freed both (`0x649358 → 0x683f28/38`).
+The guest supplied allocations, locks, selector success and IPC delivery.
+
+The six-word message `0x59` at `0x649218` precedes MAIN source
+selection. Image A's `MCU_DE_IO_SetFrameDelay` at `0xb649c–0xb64df`
+rejected window 1. For window 0 it read only the window and delay
+words. Replacing the remaining four words with markers made no
+difference. With delays 0, 1 and 2, the [paired fixture](#does-simulated-4k-main-displace-hdmi-1)
+used the same four MAIN and three secondary address pairs for writing
+and display. These controls establish no dedicated SUB0 storage or
+hardware completion. No active device operations.
+
+### Can the CVI pixel getter observe HDMI 1 passively?
+
+**No.** In [eight C1 kernel cases](../build.md#c1-dual-processing-replays)
+with both O20 revision controls, either [MAIN HDMI code](#do-the-hdmi-clock-and-data-selectors-agree)
+and either window index, the getter at `0x665390–a4` passed the
+window to `0x66ad58`. The latter replaced that argument at
+`0x66ad78` before calling the reader. Both indices produced the
+same initial reads from the MAIN CVI bank. The first two were the
+selector and size (`0x669afc/0x669b10`). Neither selected CVI2.
+Every guest stopped **before** the register write at `0x669b98`.
+All input words were synthetic. No pixels were collected.
+Keep this getter out of passive discovery.
+
+### Can link changes disqualify a paired sample?
+
+**Yes, as a reason to withhold a positive result.** For the owner's
+1080p target the [updated filter](../../scripts/c1-hdmi-pair-activity.awk)
+uses two additional counters already present in each approved RAM
+report. The [driver replay](../build.md#c1-dual-processing-replays)
+checked 18 pairs of reports using the saved C1 kernel `10adace3603b`
+and simulated interrupts on both ports.
+
+| Report index | Event | Result at 0x24af and 0x24b0 |
+|---|---|---|
+| 10 | TMDS clock off state changed | Incremented only on the addressed port at `0x75a3d8–e8` |
+| 28 | TMDS valid state changed | Incremented only on the addressed port at `0x75bb24 → 0x75bcc4` |
+| 11 | TMDS clock lock changed | Mask excluded bit 4. No increment when supplied alone. Exclude from the filter. |
+
+The modeled masks at LINK +0x5014 and +0x5034 were 0xc2e00022 and
+0xb on both ports. The guest supplied causes independently. The
+[host check](../../scripts/hdmi-receiver-decoder.cjs) requires rising
+AVI 109 on each input with neither link counter changing. Earlier
+events may leave nonzero totals. A changed count shows no direction.
+A flat one cannot rule out a masked or missed event. Alternating
+bursts can increase both AVI totals between sequential samples.
+Only report packet activity. These counters do not identify resolution,
+simultaneous lock, frame ownership or a moving image. No device samples.
+
+### Can paired samples distinguish simultaneous and alternating traffic?
+
+**No.** In the [host collector replay](../build.md#c1-dual-processing-replays)
+with modeled 0x24b0 receiver interrupts, each of two intervals had
+eight AVI events per jack. One schedule interleaved them. The other
+sent all eight on HDMI 1 before any on HDMI 4. The saved C1 driver
+produced byte-identical reports at all three sample points. Both
+schedules returned `packet_activity`. Adding a TMDS valid change on
+HDMI 1 gave `inconclusive` despite the same packet counts. These
+schedules test what the observation can distinguish. They do not model
+how a particular HDMI transmitter generates packets.
+
+The [collector](../../scripts/collect-hdmi-pair.cjs) ran against the
+simulated reports via a fake connection, local fixture paths and Git
+Bash with a host timeout. The TV shell, source state and actual SSH
+session were not tested. With two active sources, this check can
+establish recent activity at both ports. It cannot certify simultaneous
+lock, separate scaler ownership or concurrent motion.
+
+### Can the graphics scaler acquire HDMI for a pane?
+
+**Verified offline on C1 03.53.45.** The resource configuration
+(`50609323ba9e`, lines 277–292) lists four `GP_SCALER` units alongside
+one MAIN and three SUB units. Their function matters more than their count.
+In `libav-connector.so.1` (`c7cffeb1437f`), the sink converter at
+`0x184e0` returned 2, 4 and 8 for `main_video`, `sub_video` and `graphic`.
+With state 1 and a synthetic connector, the first two reached the video
+connection update and window punch-through calls. For 8, VideoConnector
+returned an empty request (`0x12ddc → 0x13010`) and success without that
+update (`0x13ed8 → 0x13fee → 0x1405c`).
+
+LSMConnector requested 1, 2 and 4 graphics units for 960×540, 1280×720
+and 1920×1080 (`0x14824`, `0x145bc`, `0x14f48`). It reached surface
+attach and detach (`0x14b4a`, `0x14dcc`). Even 0×0 requested four,
+then failed before attach. The twelve ARM cases modeled runtime helpers,
+skipped log formatting and stopped at external calls or request fields.
+No resources were granted. **Unsupported as an HDMI acquisition method.**
+A separate producer would have to supply frames to that surface.
+
+### Does the HDMI output pad supply a graphics buffer?
+
+**No producer verified on C1 03.53.45.** In `video-hdmi.elf`
+(`f6b8e5c055b4`, `0x35f82–0x35ffc`), `VideoHdmiSrcPad` declares
+`video/hdmi`. Its constructor passes the function object at +0x194 to
+`libelement-base.so.1.0.0` (`951ffed42164`, `0x28d74–0x28ec4`),
+which binds it to `pushBuffer`. The binding lets a producer **send**
+an existing buffer. Calling it with a synthetic buffer and empty context
+reached `handleBuffer` once with an active pad and a connected sink.
+The other three combinations returned −1 (`0x284a0–0x28646`).
+Runtime helpers and the receiving method were modeled.
+
+The HDMI element's direct accesses to +0x194 through +0x1a0 in
+`0x34d88–0x3b800` handled construction and disposal. No direct invocation
+appeared. This scan cannot exclude indirect aliases. The matching
+`video-sink.elf` (`61fcee10303e`) registers method handlers
+(`0x93f0/0x943e/0x948c`) and has no pad, buffer, surface or graphics-size
+procedure imports. The separate Starfish player (`0b0f665415e6`) selects
+role 8 at `0x42ba8–0x42bbc` and passes dimensions to `setGraphicSize`
+at `0x46144/0x4619e/0x461da/0x46204`. None of these calls demonstrated
+an HDMI frame handoff. No new TV test follows from this route.
+
+### Can losing one HDMI cable delay the other picture?
+
+**Yes in the receiver model if the other input was already waiting
+to unmute.** Twelve runs on C1 kernel `10adace3603b` covered both O20
+revisions and unplug directions at two supplied 148.5 MHz clocks.
+After initial video mute released at 900 ms, the normal hold became
+500 ms. Removing the other 5 V signal reset this **shared** threshold
+to 900 ms. The surviving input's receiver row and mapped banks stayed
+untouched during disconnect. The unplugged row lost power, hot plug and
+lock, yet retained its cached clock.
+
+| State of surviving input | At 490 ms | At 500 ms | At 890 ms | At 900 ms |
+| --- | --- | --- | --- | --- |
+| New timed mute, both cables present | Muted | Clear | Clear | Clear |
+| Already clear when peer unplugged | Clear | Clear | Clear | Clear |
+| New timed mute, peer unplugged | Muted | Muted | Muted | Clear |
+
+Times are relative to the second mute or equivalent control instant.
+The receiver scan took `0x74e4b0 → 0x74ec70 → 0x74eccc`.
+Disconnect copied the initial hold into `0x1d18d64` at `0x745a48–50`.
+The timed check at `0x74e730 → 0x750184 → 0x73a798` compares that
+word against elapsed time from the port's own +0x87c timestamp.
+Release restores the normal hold at `0x73a8e0–f8`.
+
+The guest supplied the running thread flag, clock, link and timed mute
+entry, with audio calls modeled. This measures receiver mute bits only.
+It establishes neither uninterrupted motion nor a safe buffer release.
+Keep both cables steady in the passive test. A later continuity trial
+should distinguish an already moving peer from one still starting.
+
+### How far does the receiver get from two absent cables?
+
+**Both ports reached hot plug before either was selected.** Ten offline
+runs on C1 kernel `10adace3603b` began with both cables absent, a
+running receiver thread and four scanned ports. Unlike the earlier
+[power check](#does-attaching-the-second-port-power-down-the-first),
+each 20 ms iteration ran the loop from `0x74e3c0` to `0x74ed70`.
+It detected 5 V, called the cable handler at `0x74ec68`, initialized
+the PHY, reset the link and raised hot plug at `0x74f674`. The model
+supplied a 148.5 MHz clock, lock and 1080p60 timing **only after**
+hot plug. Receiver activation stayed clear.
+
+| Modeled 5 V arrival | Hot plug | First stable size | Video mute clear |
+| --- | --- | --- | --- |
+| Both on scan 2 | Both 3 | Both 28 | Both 50 |
+| First on 2, second on 60, either order | 3 and 61 | 28 and 86 | 50 and 88 |
+
+For each O20 revision the first port stayed stable during the late
+attachment. Withholding one response left that port at zero size even
+when its mute cleared. This control rules out using mute alone to test
+lock. The timing figures are scan numbers, not measured TV latency.
+
+The shared word at `0xc330004c` changed from a synthetic `0xffffffff`
+to `0xe0e0ffff` on first attach and stayed there on second attach
+(`0x74fed4–0x74ff1c → 0x74f650`). Both revisions cleared the two
+five-bit I²C gating fields for EDID and link. See the [LG archive](https://opensource.lge.com/product/list?keyword=OLED55C14LB&schType=1),
+`soc/o20n_mt7921.tgz` (`5a298d94dfe3`),
+`lg_kdriver/chip/o20/sys/o20a0/wov_syn_o20a0_reg.h:301–330,429–432`.
+The guest modeled external services and omitted audio, content services
+and CVTEM polling. Actual source negotiation and concurrent lock remain
+unknown.
+
+### Can a second input join an already running pane?
+
+**Yes at the simulated display registers in both orders.** The cold
+receiver loop (C1 kernel `10adace3603b`, revision 0x24b0) fed the
+periodic display controller at `0x66c038`. The first port arrived on
+scan 2 and its window was selected on scan 54. The other cable arrived
+on scan 84. Each input used one source command (0x52), with PiP mode
+and window 1 set before the HDMI 1 source. HDMI 4 stayed on MAIN.
+
+- Selecting the second port on scan 81 produced zero size, then only
+  0x35 and 0x0d on scan 110 with 1920×1080 at 60 Hz. No second connect.
+- Waiting until scan 114 produced the stable dimensions immediately.
+
+The replay transferred receiver state between ARM guests at sampled
+scans. It sent the resulting commands to image A (`87f5f0cf1733`) and
+supplied the side-by-side region, unblank and synthetic CVI pulses
+only when each size was nonzero. The simulated clock could advance
+to the end of a pending task before the next dispatch. From 400 ms
+onward the first reader kept its original address set and stayed
+unblanked. Consecutive changes were at most 16,667 µs apart. The four
+cases ended with four MAIN and three disjoint SUB pairs, both dark bits
+clear and both 960×540 rectangles in place. No negotiated link,
+application ownership, physical pixels or safe teardown was tested.
+
+### Can a centered HDMI pane move aside before its peer has timing?
+
+**Verified in image A only.** Reuse the two [early selection](#can-a-second-input-join-an-already-running-pane)
+schedules (receipt `5596e8539ec9`). Select HDMI 1 on SUB0 first
+or HDMI 4 on MAIN first. Model a 960×540 rectangle at (480,270)
+as in [the inset lab](../../native/phase2-hdmi-sub0/session.cpp#L261).
+At scan 81 move it to its side with one region message (0x68).
+Issue the peer's region and unblank (0x1f) once while its size is
+zero. At scan 110 send only its pending 0x35 and 0x0d timing messages.
+
+Before timing, the first reader had moved and the peer's region
+registers still read zero. Both cases ended with MAIN at (0,270) and
+SUB0 at (960,270), both unblanked. The first reader's dark bit stayed
+clear from 400 ms. Both readers' address sets and change timestamps
+matched the corresponding delayed-region control exactly. This covers
+the modeled controllers, register pairs and supplied pulses. It does
+not verify service acceptance, app access, pixel motion or cleanup.
+There is no reason here to retry a connect or reapply a window on a
+timer.
+
+### Can HDMI 1 keep SUB when HDMI 4 gets MAIN without a takeover?
+
+**Yes in the saved C1 allocators.** Six isolated runs started with
+an empty [linked queue](#one-queue-with-both-receivers-main-and-sub).
+We paired the HDMI 1 video request with a separate media client's
+non-evicting request for three SUB units, and HDMI 4 with the only
+MAIN request. Each video receiver used TVRM purpose 32. The guest
+assigned frontmost status to the shared synthetic app. It supplied
+registration, transport and distinct activity times.
+
+In either order the first receiver got VHDMIRX[0], the second got
+[1], and the input indices were 0 for HDMI 1 and 3 for HDMI 4.
+For HDMI 1 first, MAIN stayed free through the SUB grant. For HDMI 4
+first, SUB stayed free through the MAIN grant. Both orders ended
+with SUB indices 2,1,0 and MAIN[0]. No policy action or queued request
+remained. No HDMI 1 video child had to give up MAIN in this model.
+
+**Scope each close to one pipeline.** In `tvrm.elf`
+(`82b6ef471b79`), release at `0x64bc0 → 0x4ed78` uses a pipeline
+name, input and purpose. Entering the latter for either video pipeline
+released only that input and receiver. The other kept its index even
+when index 0 became free. In contrast, reporting loss of the shared
+peer at `0x4f714 → 0x4f7b6` released **both** receiver rows. In all
+cases the separate scaler registrations remained allocated. This
+models the receiver event alone, with no display or scaler teardown.
+The app still lacks a verified way to bind the HDMI 1 receiver to
+that SUB grant.
+
+### Does PS5 audio displace either HDMI picture grant?
+
+**No in the modeled queue.** The C1 HDMI watcher constructs purpose
+32 and 64 entries (`libextinput-service`, `7e497c76c377`, `0x85bb2–0x85bfc`).
+Extend the [independent requests](#can-hdmi-1-keep-sub-when-hdmi-4-gets-main-without-a-takeover)
+with separate purpose 64 pipelines. The media configuration
+(`50609323ba9e`, lines 62–70,98–100) supplies two ADEC, five
+ADEC_BANDWIDTH and two AHDMIRX units. The saved external-input count
+also gives two audio receivers.
+
+In eight ARM runs across both video orders, HDMI 4 audio received
+AHDMIRX[0], two bandwidth units and one decoder. Neither video
+receiver nor either scaler changed. Releasing that audio pipeline
+before requesting HDMI 1 audio let the latter take the same units.
+All four original video rows stayed equal at every checkpoint.
+
+**Keep one audio source.** Local TVRM capacity is independent of the
+central pool. With both audio requests overlapping, TVRM compared
+used plus requested against capacity (`82b6ef471b79`, `0x4dc62–86`).
+AHDMIRX (2 of 2) and bandwidth (4 of 5) fit. The fixture lacked an
+audio decoder provider and returned zero for ADEC. That case and a
+synthetic one-decoder provider reached the conflict callback at
+`0x608d8` naming the first audio pipeline and AHDMIRX/ADEC. We stopped
+at callback entry. With a synthetic two-decoder provider both requests
+fit. Actual local ADEC capacity is unknown. No sound, video output,
+audio switching controls or device permissions were tested.
+
+### Can audio move between the two video pipelines?
+
+**Verified for allocation only.** The previous model used separate
+audio IDs. This time TVRM used the existing HDMI pipeline ID for
+each purpose 64 request and release, with both purpose 32 grants and
+both scalers already held. In four runs (both startup orders, modeled
+app observer off and on), the same audio units passed from HDMI 4 to
+HDMI 1 and back after releasing each previous audio grant.
+
+The repeat foreground call checked `media-server.elf` (`1f3a45553139`)
+at `0x58f60 → 0x6df54`. In `tvrm.elf` (`82b6ef471b79`) purpose
+release at `0x4ed78 → 0x4ee18 → 0x4ee2e` passed only AHDMIRX[0],
+ADEC[1] and bandwidth [3,4] to the central server. All seven snapshots
+per run retained the same two local video rows and all four central
+registrations. Neither receiver client unregistered or requested
+another handle. There was no central policy action. This tests the
+queue under simulated registration and transport. A service caller,
+audio output switching and uninterrupted video remain unverified.
+
+### Can one app open both display contexts from idle?
+
+**Verified offline on saved OLED55C14LB 03.53.45 code.** Eight runs
+covered both opening orders, both sides and both first removals. Each
+started with an empty client list and two idle sinks. One modeled
+app registered two distinct contexts. The first pane moved from center
+to its half before the other joined. Each kept 1920×1080 at 60 Hz
+and its own 960×540 rectangle, at x=0 or 960 and y=270.
+
+| Input | Service context | Plane | Source message 0x52 | AV scaler port |
+|---|---|---|---|---|
+| HDMI 1 | SUB grant ID | 45 | 1,6,1,3,3 | 1 |
+| HDMI 4 | MAIN pipeline name | 44 | 0,6,0,0,0 | 0 |
+
+In `videooutput` (`e3f86a398e68`) the two registrations at `0x694ec`
+and connects at `0x6f930` generated distinct targets at `0x34a20`.
+Video data and window handlers (`0x6cce4`, `0x708e0`) took each mask
+from 18 to 16 to 0 and sent one unmute per context at `0x34ef2`.
+Disconnect and unregister (`0x6ec1c`, `0x6805c`) left the survivor’s
+sink, VAL connection, dimensions, rectangle and zero mask intact.
+
+The harness compared the source words with step 161 and used step 163
+grant snapshots as prerequisites. It supplied the context mapping,
+ordinary MAIN occupancy (zero at `0x64b38`), successful region checks
+and AV transport. No grant enforcement, AV delivery, pixels or physical
+drain were established. The single-pane app stays unchanged.
+
+### Can the same video mute caller control both panes independently?
+
+**Verified offline, OLED55C14LB 03.53.45.** One saved AV manager
+(`26b8ad941462`) processed the [two contexts](#can-one-app-open-both-display-contexts-from-idle)
+in a shared map. Starting from empty owner and target lists, the same
+modeled caller muted each context at registration. Adding its scaler
+target produced a mute control. The duplicate mute added no second
+owner. Each window update then unmuted only its own port. The other
+pane stayed unmuted through the first disconnect.
+
+| Delivery to first pane closed | Driver requests for that pane |
+|---|---|
+| In order, eight cases | Mute, unmute, mute |
+| Hold window unmute until between close mute and target removal, eight cases | Mute, unmute |
+| Hold until just after removal, eight cases | Mute only |
+
+The two delays are synthetic ordering controls. They establish neither
+reordering on Luna nor a physical read stop. The second pane always
+kept its original sequence. Never rely on mute for release.
+
+The guest ran map lookup `0x1df18`, owner changes `0x21400`, target
+replacement `0x21660 → 0x25f1c` and driver dispatch
+`0x259f4 → 0x2596c`. It intercepted control `0x980923` on distinct
+simulated handles. It supplied registered contexts, translated scaler
+and none to one and zero targets, and modeled library calls. Transport,
+JSON validation, unregister and hardware were outside this test.
+
+### Does disconnect wait for the AV manager to mute the pane?
+
+**No in the saved service replay.** For either pane closed first on
+OLED55C14LB 03.53.45, `videooutput` (`e3f86a398e68`) asked to mute
+(`0x34ef2`), requested target removal (`0x34a20`), then invoked VAL
+disconnect (`0x65344`). Both AV calls went through `makeCall` at
+`0x23dc4`. No response callback ran. With simulated return values
+of both zero and one, VAL cleared the connection, the source message
+0x52 selected no input and the service still replied true at `0x50dc4`.
+
+Separately, feeding these requests to the [paired AV guest](#can-the-same-video-mute-caller-control-both-panes-independently)
+in order produced a final driver mute only if the mute request arrived.
+Withholding both calls or delivering just target removal left the last
+request at unmute. The other pane's driver sequence was unchanged.
+These are injected delivery cases. Actual delivery and hardware state
+are unknown. A successful disconnect cannot certify even this mute
+step, let alone that all pending reads completed.
+
+### Can one media grant bind HDMI 1 and SUB for the stock receiver?
+
+**No in the saved C1 queue.** One simulated media client asked for
+HDMI_INPUT[0], a VHDMIRX and all three SUB_SCALER units in a single
+`tryAcquire`. We tested each receiver choice before and after the
+normal HDMI 4 video request. The [linked allocator](#can-hdmi-4-get-a-central-receiver-while-hdmi-1-keeps-its-own)
+used one foreground app throughout, with separate client registrations.
+
+| Direct receiver choice | Result in six cases |
+|---|---|
+| 0 | Direct first made HDMI 4 ask for receiver 0 back. HDMI 4 first made the direct try fail with no partial allocation. |
+| 1 | Both orders held the five direct units alongside HDMI 4 on receiver 0 and MAIN. A subsequent HDMI 1 open requested release of input 0 and receiver 1. |
+| Unspecified | Both orders assigned receiver 2 alongside HDMI 4 on receiver 0 and MAIN. An HDMI 1 open requested release of input 0 alone. |
+
+In all four coexisting cases, TVRM knew only HDMI 4 locally. It tried
+HDMI 1 as a new client and then issued a regular acquire. The central
+queue asked the direct client to release the conflicting resources.
+None of the requests included SUB. Each replay stopped at the policy
+request before any handoff. The single grant cannot serve as a stock
+HDMI 1 open. Keep [separate receiver and display registrations](#can-hdmi-1-keep-sub-when-hdmi-4-gets-main-without-a-takeover).
+
+OLED55C14LB 03.53.45, offline only. TVRM `82b6ef471b79`, purpose 32,
+`0x45a38` and `0x39f28`. Media server `1f3a45553139`, `0x576c0`
+and `0x562b8`. Manager `241500b9b1ad`, queue `0x2ac20`.
+Registration, admission and transport were modeled. Central indices
+establish neither signal routing nor protection after client loss.
+
+### Can the HDMI port count or timing log prove overlapping lock?
+
+**No.** Eight offline OLED55C14LB 03.53.45 cases compared both input
+orders at 0x24af and 0x24b0 with and without overlapping lock. From
+the [cold start](#how-far-does-the-receiver-get-from-two-absent-cables),
+the simulated first port either stayed locked or lost lock on scan 62.
+The other first locked on scan 63. Through scan 96 the two cases
+had 34 versus zero scans with both lock flags set.
+
+- In kernel `10adace3603b`, both published 1920×1080 at scans 28
+  and 86. Both retained both sizes at scan 86. For each order and
+  revision the six timing events matched by scan, site and port,
+  including the updated sizes. They came from clear at `0x73eca0`,
+  stable at `0x7518c0` and update at `0x73eb2c`.
+- Loss itself produced a distinct call at `0x7732bc` or `0x77a098`.
+  HDMI initialization enables level 2 for the timing messages
+  (`0x6f5d90–94`) and disables level 11 used by that loss message
+  (`0x6f5e08–0c`). The writer checks masks at `0x9f3554–70`.
+  Actual logging settings and retention remain unknown.
+- The link, PHY and video configuration reports use `0x6fa1b0`
+  and a table copy at `0x73b328–c4`. Across 124 scans including
+  cable removal, only the local mute hold field changed among
+  626 entries at scan boundaries. `NUMBER_OF_ACTIVATED_LINK`
+  at `0x1d19494` stayed at the configured scan count of four
+  even with both tested cables absent.
+
+Lock, clocks, timing, option zero and cable states were synthetic.
+The replay intercepted calls before the log writer. It compared
+specific events, not entire logs. Keep both reports out of the
+paired procedure. No TV log read or logging change.
+
+### Can the HDMI pipelines share a video element despite different jacks?
+
+**Yes if the receiver index repeats in the model.** With the actual
+[allocator replay](#can-hdmi-1-keep-sub-when-hdmi-4-gets-main-without-a-takeover)
+indices 0 and 1, the saved C1 playback factory created two HDMI
+plug-in objects, two message objects and two sinks. Their logical jack
+bytes were 1 and 4 in either order. The four controls below change
+only the modeled resource and input descriptors. No receiver opened.
+
+| Second request relative to first | Both startup orders |
+|---|---|
+| Different jack and receiver (allocator result) | New input, message and sink |
+| Different jack, same receiver (control) | Reused input still named the first jack. Reused message. New sink. |
+| Same jack, different receiver (control) | New input, message and sink |
+
+In OLED55C14LB 03.53.45 `libextinput-service` (`7e497c76c377`),
+the configuration constructor at `0x40aec` produced two purpose-32
+HDMI lists, each pairing `video-hdmi` with type 15 (VHDMIRX) and
+`video-sink` with no required hardware resource. In `libgibb-pipeline`
+(`98c22261bab5`), conversion `0x292d8` copied the supplied port byte
+at `0x29344 → 0x293e4`. Factory `0x1eb34` compared type and port
+for message sharing (`0x1df18–2c`, `0x1df86–9c`) and input reuse
+(`0x1f25a → 0x1e980–94`). The sink took the new path at `0x1ecd6`.
+The guest ran the saved constructors via `video-hdmi` (`f6b8e5c055b4`)
+at `0x36838` and `video-sink` (`61fcee10303e`) at `0x976c`.
+
+The fixture supplied TVRM reply fields, selected the matching config,
+modeled the previous pipeline's element map and registry lookup, and
+checked the returned object identities and logical jack at +0x184.
+This stops before hardware port selection, scaler acquisition or
+playback. Two display sinks alone cannot establish input independence.
+
+### Do both HDMI plug-ins keep polling their own hardware ports?
+
+**Yes in the C1 driver replay.** For OLED55C14LB 03.53.45, sixteen
+runs covered two chip revisions, both startup orders, either first
+removal and two close paths. The [factory objects](#can-the-hdmi-pipelines-share-a-video-element-despite-different-jacks)
+opened separate simulated handles to the same receiver device.
+We supplied the [model mapping](#what-does-the-native-callers-fixed-port-5-select)
+to the port setter. The plug-ins then constructed their own drivers.
+
+| Logical jack | Supplied hardware index | Input selected by plug-in | Timing provider index |
+|---|---|---|---|
+| HDMI 1 | 3 | 4 | 3 |
+| HDMI 4 | 0 | 1 | 0 |
+
+**The general input query is shared.** It returned the last selection,
+even when that handle closed first. Each timing request instead
+carried the sending object's port. The [timing correction](#can-the-two-hdmi-plug-ins-accept-independent-1080p60-signals)
+limits this earlier result to routing. Changing the synthetic active
+width marker from 600 to 500 raised only its change
+flag. The survivor continued to poll its own port and detected a
+second independent change after its peer closed.
+
+**Disconnect matters.** Normal plug-in close requested disconnect on
+its own port before closing. Only its activation byte cleared. Calling
+the receiver file release alone left both bytes set. After normal close
+of the survivor, the abandoned port's flag remained set. This isolates
+the file callback. It does not simulate full process death, external
+service recovery or SUB0 reader shutdown.
+
+- `video-hdmi` (`f6b8e5c055b4`), port storage and driver construction
+  `0x38132 → 0x3803a → 0x4070a–38 → 0x34164`, open and connect
+  `0x34d8c → 0x3396a` and `0x34e74 → 0x3383c`, timing
+  `0x3c0e8 → 0x3c024 → 0x33b64`, close `0x34e24 → 0x3b9d2–e2`.
+- Kernel `10adace3603b`, shared selection `0xb316cc` and
+  `0xb315cc`, timing control `0x985900` at `0x793aa0–b4`
+  and `0x7961c0–d4`, disconnect `0x793730`, release `0xb3174c`.
+  The guest translated ioctl structures and modeled timing and mode
+  providers, worker synchronization, diagnostics, V4L2 core helpers
+  and memory copies. No device I/O, pixel transfer or live timing.
+
+### Do both display requests follow their linked HDMI sources?
+
+**Yes in eight offline C1 runs.** On the saved OLED55C14LB 03.53.45
+libraries, we opened the [two factory objects](#can-the-hdmi-pipelines-share-a-video-element-despite-different-jacks)
+in either order and started their sinks in either order. The earlier
+[single sink replay](#which-hdmi-pipeline-does-the-service-monitor-close)
+supplied linked information. This time the base library created and
+queried the links. We supplied the hardware map to each HDMI plug-in.
+
+| Source | Receiver index by startup order | Linked hardware index | Render request |
+|---|---|---|---|
+| HDMI 1 | 0 or 1 | 3 | `sourcePort=3`, MAIN |
+| HDMI 4 | 1 or 0 | 0 | `sourcePort=0`, MAIN |
+
+In four crossed controls, each sink kept its context but picked up the
+other source's hardware index. Two distinct proxies and correct port
+numbers still produced **two MAIN labels**. No request reached allocation.
+
+- `video-hdmi` (`f6b8e5c055b4`) at `0x37eec`, `libelement-base`
+  (`951ffed42164`) link at `0x1bc34`, lookup at `0x1aed8`, open and
+  start at `0x1a358` and `0x189b0`.
+- `video-sink` (`61fcee10303e`) at `0xa840`, `0x992c`, `0x99ca`,
+  `0x9a40` and `0x9c20`. The replay supplied normal windows, modeled
+  threads and service replies and stopped at render-ready. This tests
+  port propagation after explicit linking. Real grants, role assignment,
+  simultaneous video and release remain unknown.
+
+### Can a stopped HDMI pane still compete for MAIN?
+
+**Yes in the C1 replay.** For OLED55C14LB 03.53.45 we gave both
+[linked sinks](#do-both-display-requests-follow-their-linked-hdmi-sources)
+normal windows in one foreground app. Each queued its own connect.
+Stopping either sink returned zero and queued a disconnect in its own
+event loop. The other queue stayed intact. The saved connect still
+asked for MAIN after stop. It could affect the other pane through
+the shared allocator.
+
+| Modeled dispatch after stop | Cases | Central result |
+|---|---:|---|
+| Earlier registered child ran first, then the later child | 4 | Later child requested release of the first child's MAIN. In two cases the stopped child made that request. |
+| Later registered child ran first, then the earlier child | 4 | Earlier child was refused. In two cases the stopped child held MAIN and the surviving child lost its request. |
+| Stopped child's connect and disconnect both ran before the survivor's connect | 4 | Stopped child connected then released MAIN. Survivor acquired MAIN without a policy request. |
+
+Each order included both physical port assignments. Both receiver
+grants stayed intact. The guest stopped at refusal or the first release
+request, before any policy handoff. These results depend on supplied
+registration times and event order. They do not establish which
+schedule occurred in the physical browser test.
+
+- `libelement-base` (`951ffed42164`) start and stop at `0x189b0`
+  and `0x18af8`, `libav-proxy` (`bcbd9740e258`) foreground at `0x6cd8`.
+- `libav-connector` (`c7cffeb1437f`) timer creation and attachment
+  `0x1705c–0x1707e`, connect `0x1bf60`, acquire `0x1b644`, output
+  `0x13f58`, disconnect `0x1ce48 → 0x123a6`, release `0xd850`.
+  The guest passed the serialized requests to [the saved central queue](#can-one-media-grant-bind-hdmi-1-and-sub-for-the-stock-receiver)
+  and returned its grants to each requesting connector. Registration,
+  scheduling, transport and display replies were modeled. No TV I/O.
+
+### Does a separate scaler prevent a late HDMI start?
+
+**It avoids contention in the model, but the start can still run.**
+In twelve offline OLED55C14LB 03.53.45 cases, we supplied the
+[secondary role callback](#hdmi-4-startup-replay) to HDMI 1 before
+render. This is a local simulation control. Delivery by the app remains
+unknown. Each order of opening and closing covered three stop points.
+
+| Stop point for one pane | What its own worker did |
+|---|---|
+| Before foreground, after render | No connect was queued even when foreground arrived later. The disconnect worker had no grant, logged two JSON diagnostics and sent neither disconnect nor release. |
+| After queueing, before the queued start ran | Acquired the assigned scaler and sent connect **after** stop returned. Its following worker sent disconnect and release. |
+| After connect | Sent disconnect and release. |
+
+The survivor held its original grant throughout the closing worker.
+No request to displace it appeared. HDMI 1 acquired SUB indices 2, 1
+and 0 and sent port 3 to SUB0. HDMI 4 acquired MAIN index 0 and sent
+port 0 to MAIN. After a successful simulated connect the release listed
+its own indices twice. The central row emptied and both receivers stayed
+allocated. Display success was supplied, so this cannot verify removal.
+
+The [deferred start guest](#can-a-stopped-hdmi-pane-still-compete-for-main)
+used `libav-proxy` at `0x6bc8` for the supplied callback. For the
+before-foreground cases the empty result reached `libav-connector`
+`0x1c220–0x1c246`. We captured the two null-pointer diagnostics at
+`libpbnjson_c` (`761a3ab7c091`) `0xf9f0` in place of its console
+output. Do not rely on foreground timing as an app cancellation mechanism.
+
+### Can each HDMI source supply its own video metadata?
+
+**Yes in four OLED55C14LB 03.53.45 simulations.** The
+[previous display replay](#can-one-app-open-both-display-contexts-from-idle)
+supplied a sink and generic HDMI type with each video update. The
+linked plug-ins actually emitted **no sink field** in `setVideoData`.
+They used `hdmi1` and `hdmi4` with separate contexts. Both worked.
+
+The guest opened the HDMI source and sink for each context and ran
+the [separate role control](#does-a-separate-scaler-prevent-a-late-hdmi-start).
+It passed the generated registration, connect, video data and first
+disconnect bodies to the saved video output handler. Both start orders
+worked whether metadata arrived before foreground or after connection.
+Early data stayed cached until connect. Video information moved the
+corresponding mute mask from 18 to 16. A **supplied** 960×540 rectangle
+cleared the remaining bit and triggered an unmute request for that context.
+
+After both 1080p60 panes were configured, changing only the first to
+720p60 updated that client's dimensions. Both masks stayed clear.
+Disconnecting that pane left the other's mask clear and grant intact.
+
+- Kernel `10adace3603b` at `0x7961c0–0x796214` converted supplied
+  timing into a receiver reply. `video-hdmi` (`f6b8e5c055b4`)
+  `0x3c0e8`, `0x396e8`, `0x39778–0x39780`, `0x39880–0x3991a` and
+  `0x39e2c` built the dimensions and rate and called the linked sink.
+- `video-sink` (`61fcee10303e`) `0xa27c`, `libav-proxy`
+  (`bcbd9740e258`) `0x60cc`, `libav-connector` (`c7cffeb1437f`)
+  `0x1dbfc → 0x1d940`, `0x13fe8`, `0x1227e` and `videooutput`
+  (`e3f86a398e68`) `0x6cce4`. Checks used client state and outgoing
+  messages. The guest did not capture application replies to the updates.
+
+We invoked the metadata change directly and modeled ancillary inputs,
+worker scheduling, IPC and display geometry. The HDMI 1 role was supplied
+locally. No real HDMI lock, role delivery, window placement or motion
+follows from these runs.
+
+### Do the HDMI window modes create a split automatically?
+
+**No in six offline OLED55C14LB 03.53.45 cases.** We followed
+both [linked HDMI clients](#can-each-hdmi-source-supply-its-own-video-metadata)
+through the saved connector, allocator and output handler. We ran each
+queued callback in order for both port orders. HDMI 1 still depended
+on a simulated secondary role before render.
+
+| Mode | Connector behavior before a supplied layout |
+|---|---|
+| NormalWindow | With surface callbacks absent, the connector supplied no rectangle. Both mute masks stayed at 16 after metadata. |
+| NoWindow and InitialWindow | Both requested 1920×1080 at the origin with full screen true. Both messages said MAIN. The separate contexts still cleared the respective MAIN and SUB0 window bits. Metadata cleared the remaining mute bits. |
+
+The full-screen requests did not supply distinct pane rectangles.
+After we supplied two 960×540 regions, both client records kept their
+own coordinates when the first source changed to 720p60. The extra
+scheduled connect callbacks made no further scaler requests. This
+checks stored regions and unmute decisions only. No app window
+authority, service admission, physical placement or pixels were tested.
+
+`libav-connector` (`c7cffeb1437f`) window branch `0x13fac–0x13fc4`,
+window message `0x130ec–0x1331c`. `videooutput` (`e3f86a398e68`)
+window handler `0x708e0`, client rectangle at +0x9c. The guest supplied
+transport and region validation. The normal window depended on the
+simulated foreground notification.
+
+### Does an initial MAIN refusal move HDMI to SUB?
+
+**No in six C1 guest runs.** On OLED55C14LB 03.53.45, we kept both
+ordinary HDMI children at their default role. The later registration
+ran first and obtained MAIN. We followed the [earlier child's first
+refusal](#can-a-stopped-hdmi-pane-still-compete-for-main) through the
+saved resource client and back into the connector. Unlike the
+[previously displaced child](#display-and-receiver-checks), this one
+had never held MAIN. There was no resource availability notification.
+
+| After the first refusal | Result in both port orders |
+|---|---|
+| Holder kept MAIN | Six more requests, all for MAIN. Each requested a 200 ms timer. After seven denials there were no more queued events. |
+| Denied pane stopped, disconnect worker ran, then retry ran | One more MAIN request failed. No further timer. |
+| Both panes stopped and both disconnect workers ran before the retry | The stopped requester acquired the newly vacant MAIN and sent a connect for its own port. No second disconnect was queued. |
+
+SUB stayed completely free in every case. Both receivers and client
+registrations remained present. The guest retained the stopped
+objects. It did **not** run full close, finalization or process exit.
+Timers record requested delays, not wall-clock measurements. A pending
+retry therefore matters for shutdown, but this cannot establish a
+post-exit reconnect or explain a particular TV freeze.
+
+The [normal window fixture](#can-a-stopped-hdmi-pane-still-compete-for-main)
+used the central completion JSON and `libresource_mgr_client`
+(`5f731199a4af`) acquire `0xa754`, callback `0x10580` and resumed
+return value. A single client guest processed the supplied IDs serially.
+`libav-connector` (`c7cffeb1437f`) requested 200 ms at
+`0x1bb44–0x1bb48` and reentered connect through `0x1bf50`.
+Disconnect with no grant produced the [same two JSON diagnostics](#does-a-separate-scaler-prevent-a-late-hdmi-start).
+Registration timing, callback delivery, waits and display responses
+were simulated. No hardware activity.
+
+### Does closing a stopped HDMI sink retire its queued retry?
+
+**Close alone did not in four offline OLED55C14LB 03.53.45 cases.**
+Both port orders used the [refused MAIN request](#does-an-initial-main-refusal-move-hdmi-to-sub).
+After stop and its disconnect worker the sink's close returned zero
+with the same proxy attached. In the two cases where the other pane
+then released MAIN, the pending timer still acquired MAIN and sent a
+connect. In the controls we left the timer pending.
+
+We entered the sink destructor explicitly. The saved code called
+resource client finalize, then connector finalize. It scheduled a
+quit callback on **the same event context as the retry** and requested
+a join of that loop's thread. Only after the modeled join did it run
+another disconnect, unregister the video context and join the other
+thread. In the two late acquisition cases the first grant row emptied
+with modeled service success. We checked the recorded quit target
+separately. There was no running GLib loop or real join.
+
+- `libelement-base` (`951ffed42164`) close `0x18d44 → 0x18dc0`,
+  `video-sink` (`61fcee10303e`) `0x8ba8–0x8bbe` and destructor
+  `0x8c88 → 0x8cb4`. We stopped at the proxy finalization return.
+- `libav-proxy` (`bcbd9740e258`) `0x5bf6 → 0x5c04`,
+  `libav-connector` (`c7cffeb1437f`) `0x1cbbe–0x1cbce`,
+  idle source `0x17218–0x1723a` with quit callback `0x1681c`,
+  join `0x1cce6`, disconnect `0x1cc02`, unregister `0x1cc40`,
+  second join `0x1ccb4`. Thread presence, resource client finalization,
+  IPC and scheduler were modeled. No cancellation deadline or physical
+  shutdown was measured.
+
+### When does HDMI unload drop the last sink reference?
+
+On the OLED55C14LB 03.53.45 model, the [earlier manager replay](#does-gibb-stop-the-sink-it-loaded)
+now reaches the release decision. With both receiver grants present,
+`tvrm.elf` (`82b6ef471b79`, `0x4ea14 → 0x4eafe → 0x4eb24`) returned an
+empty remaining list and HDMI_INPUT[0] plus VHDMIRX[0] for release.
+HDMI 4 kept input 3 and receiver 1. The query left both grants intact.
+
+The saved factory linked the HDMI source and sink through element base
+`0x1bc34`. After simulated watcher loss, the pipeline (`98c22261bab5`,
+`0x23a72 → 0x29688 → 0x29774`) used those lists, unlinked the elements
+and closed source then sink at `0x23bde`. The source cleared modeled
+receiver activation before closing its handle. Disconnect was still queued.
+
+- With one sink reference at close, the second erase at `0x23d88` reached
+  sink destruction (`61fcee10303e`, `0x8c88`) before receiver release.
+- Holding the lookup result from `0x193f0` gave two references at close
+  and one at the receiver release call (`0x23f5c`). Dropping the lookup
+  there entered destruction. Whether a real client retains it is unknown.
+
+Both runs supplied port mapping, delayed opening and start, passed the
+two resource lists directly and stopped at destructor entry or before the
+release call. They establish neither completed unload nor physical removal.
+
+### Can a ready retry run before worker shutdown?
+
+Yes in the saved C1 03.53.45 event loop. The connector (`c7cffeb1437f`)
+attached the 200 ms retry through `0x1705c` and quit through `0x17218`
+to one context before dispatch. GLib (`003f95b7f193`, `0x39fac`,
+`0x3a134`, `0x38060`) gave the timer priority 0 and idle quit 200.
+
+Starting `g_main_loop_run` at 0, 199000 or 199999 µs ran quit alone.
+At 200000, 200001 or 350000 µs, retry entry (`0x1bf50`) preceded quit
+(`0x1681c → 0x39b1c`). The loop stopped in all six runs. This is no
+safe delay for reopening. The clock, locks, polling and thread state
+were simulated and the retry stopped at entry, before requesting a grant.
+
+### Does resource client finalization block new scaler requests?
+
+No in three isolated C1 03.53.45 client and server replays. The proxy
+calls resource client `finalize` before connector shutdown (`0x5bf6`,
+`0x5c04`). The client (`5f731199a4af`, `0x7910 → 0x7950`) notified a
+waiter with failure. It kept the connection ID and sent no unregister.
+
+With MAIN free, a subsequent acquire (`0xa754 → 0x9dae`) still sent the
+request and returned the grant. Finalizing with the request pending,
+either before allocation or after allocation but before reply, woke
+the caller with failure and an empty result. In both cases the server
+held MAIN even after the completion arrived. Only processing the separate
+unregister (`0x55dfc`) cleared ownership in these runs.
+
+Transport, waits and registration environment were modeled. This checks
+the resource client in isolation. It says nothing about an AV worker
+reaching that call during destruction or hardware reads ending.
+
+### Can a retry seize MAIN during sink destruction?
+
+Yes in the C1 03.53.45 model. Four runs combined the saved shutdown
+and resource client paths in both port orders. At connector thread join
+(`c7cffeb1437f`, `0x1cce6`) the model suspended the caller, dispatched
+one due timer then quit in the [observed loop order](#can-a-ready-retry-run-before-worker-shutdown)
+and resumed the caller. The timer sent an acquire using the same client ID
+after resource client finalization. The saved server processed its payload.
+
+When the other pane held MAIN, the request failed and the other grant
+survived. When MAIN had become free, the retiring pane obtained it and
+sent a connect. The post-join disconnect (`0x1cc02`) then matched that
+context and port, released MAIN and unregistered video. In all four
+runs the retiring pane had no scaler after finalization returned.
+
+This closes the normal delivered case. A stop, sink close or request to
+quit alone cannot rule out a late connection. The guest serialized both
+IDs through one client and modeled synchronization, service replies and
+release transport. It cannot certify cleanup after loss or a physical
+reader stop. No TV access.
+
+### Does the stock switch offer an HDMI receiver alone?
+
+No such configuration appeared in the eight saved C1 03.53.45 entries.
+The constructor in `libextinput-service` (`7e497c76c377`, `0x40aec`)
+paired video-hdmi with video-sink in both purpose 32 rows. Audio rows
+64 and 256 had no video receiver. Purpose 512 had no elements at all.
+HDMI pause built that key for deletion (`0x86f74 → 0x86fa6`).
+
+The saved switch dispatch (`0x97b3c`, HDMI vtable `0xc9a48`) called
+load, pre-play, play and post-play for both video keys. Supplied load
+return 16 skipped the post-load hook that ran with return zero. Neither
+return skipped play or called ready instead. The guest intercepted the
+method entries and stopped before the status write. This covers the
+switch sequence only. It cannot establish successful service playback.
+
+### Can HDMI play start the receiver and skip the sink?
+
+No in two C1 03.53.45 replays of the purpose 32 HDMI 1 pair. The
+[unload model](#when-does-hdmi-unload-drop-the-last-sink-reference)
+had started the sink explicitly. Here `WatchPipeline::_play`
+(`7e497c76c377`, `0x68db8 → 0x68e68 → 0x68e80`) passed the full
+factory pair to `HdmiController::play` at `0x6605c`.
+
+The controller started video-hdmi at `0x66118`, then video-sink at
+`0x66158`. The source posted `periodicTask` (`f6b8e5c055b4`,
+`0x43aa0`, target `0x40574`). Before that task ran, the sink already
+sent render-ready for HDMI port 3 and MAIN. Both play calls returned
+zero without changing the modeled driver's operation list.
+
+One case had only opened the receiver. The other explicitly selected it
+before play (`0x34e74`). The identical render messages cannot prove
+selection. Port mapping and sink setup were supplied, open was deferred
+and the posted task was held. No actual signal, scaler grant or TV access.
+
+### When does the stock manager select the physical HDMI receiver?
+
+**During load, before play in the model.** The previous
+[controller test](#can-hdmi-play-start-the-receiver-and-skip-the-sink)
+supplied a partial grant and manually connected one source. Here TVRM
+(`82b6ef471b79`, `0x5f0e4`) serialized both fresh grants. The client
+(`db04ad77bd0b`, `0x9b68`) decoded each resources object. Both
+HDMI_INPUT and VHDMIRX had `needToOpen` and `needToConnect` true. The
+older three-field summary omitted these switches.
+
+On C1 03.53.45, the controller (`7e497c76c377`, `0x652bc`,
+`0x6550a–0x6554e`) called setHwPort using the [observed port mapping](#what-does-the-native-callers-fixed-port-5-select).
+GIBB (`98c22261bab5`) opened both elements at `0x255c0`, then connected
+both at `0x2569e`. The source ran `video-hdmi` (`f6b8e5c055b4`)
+`0x34d8c → 0x34e74` before sink setup (`0x63efe` in the controller).
+Play queued a timing task and both render requests still named MAIN.
+
+| Jack | VHDMIRX | Driver selection | First timing provider | Render port |
+|---|---|---|---|---|
+| HDMI 1 | 0 | 4 | 3 | 3 |
+| HDMI 4 | 1 | 1 | 0 | 0 |
+
+The allocator held both grants. Separate playback and kernel guests ran
+each load from factory setup. The supplied model map, windows, service
+responses and timing were synthetic. The scheduler ran the posted task
+(`0x40574 → 0x40596`) after render, mocked the 5 V check and stopped
+after timing. This does not impose that order on real threads. No live
+signal, simultaneous playback or cleanup was verified.
+
+### Does one manager keep both HDMI receivers distinct through play?
+
+**Yes for two shared C1 03.53.45 simulations.** Both startup orders
+used the [full resource replies](#when-does-the-stock-manager-select-the-physical-hdmi-receiver)
+and one GIBB manager (`98c22261bab5`, register `0x22820`, factory
+pipeline set `0x2541e`). This time the controller received source
+indices 8 and 11. The manager held both pipeline pointers. Each had
+its own source, sink, controller, proxy and posted timing job.
+
+Both jobs selected their own providers in one O20 driver model. The first
+job was sampled again after the second input started. Its port and timing
+provider stayed the same while the shared input query showed the newer
+selection. Both activation bytes stayed set. Both sinks still requested
+MAIN on ports 3 and 0, with different contexts and window IDs.
+
+IDs, source keys, hardware map, scheduling and service transport were
+supplied. The replay entered manager load at the factory after allocation.
+It stopped each job after timing with the 5 V handler stubbed. No actual
+foreground, grant of a display scaler, client loss, TV access or pixels.
+
+### Can the two HDMI plug-ins accept independent 1080p60 signals?
+
+**Verified in the model only.** Both OLED55C14LB 03.53.45 plug-ins
+reported `GOOD` with 1920×1080 progressive, 2200×1125 totals and 60 Hz
+in the [shared manager](#does-one-manager-keep-both-hdmi-receivers-distinct-through-play).
+Both startup orders ran 13 observations each. The first input changed
+to 50 Hz with 2640×1125 totals and stayed `GOOD`. Zero timing changed
+that input to `TRANSITION`. Restoring 60 Hz returned it to `GOOD`.
+The other input stayed `GOOD` on its own timing provider throughout.
+
+**Correction to stages 172, 187 and 188.** The previous timing fixture
+put 1920×1080 in the totals and the marker 600 in active width. Its
+vertical frequency was zero. Replaying those bytes changed the sampled
+input to `TRANSITION` too. Retain the earlier evidence for routing,
+change detection and lifecycle only. Preserve its original receipts.
+
+- The LG O20 archive (`5a298d94dfe3`, `lg_kdriver/include/hdmi_kapi.h:866–876`)
+  places frequencies at bytes 4 and 6, totals at 8 and 10, active size
+  at 16 and 18 and scan type at 20. The saved kernel (`10adace3603b`,
+  `0x7961c0–0x796210`) translates those fields into the 40-byte reply.
+- The HDMI plug-in (`f6b8e5c055b4`, `0x40590–0x4059e`) checked 5 V,
+  timing and signal state. Driver `0x34044` requested `0x985908`.
+  The kernel at `0x795264–0x7952ac` used that port minus one.
+  Validation ran at `0x40144`, state handling at `0x402e0` and the
+  saved status formatter at `0x3be2c`.
+
+The model supplied power, mode, timing, UHD and 120 Hz capability
+settings. It stopped before infoframes, notifications and display.
+No physical receiver lock, visible motion or safe removal follows.
+
+### Does unloading one HDMI receiver restart the other?
+
+**No in four managed C1 03.53.45 simulations.** Both startup orders
+and both removals used the [corrected timing model](#can-the-two-hdmi-plug-ins-accept-independent-1080p60-signals).
+The saved GIBB unload (`98c22261bab5`, `0x1895c → 0x238b0`) queried
+TVRM, closed the selected source and sink and passed the selected
+pipeline, jack and video purpose to release (`0x23f5c → 0x28ab4`).
+The manager's reconnect site at `0x2416c` never ran.
+
+Only the retiring handle disconnected and closed. Its input and receiver
+disappeared from TVRM and the central queue. The surviving client kept
+its original input and receiver index. A new timing request on the same
+driver handle returned `GOOD` at 60 Hz and detected a change to 50 Hz
+on the correct port. No extra open or selection took place.
+
+The guest supplied the unload call, retained the [lookup reference](#when-does-hdmi-unload-drop-the-last-sink-reference)
+and passed TVRM calls directly between guests. No real service, client
+death or physical signal was tested. Video disconnect was still queued,
+so receiver continuity does not establish display continuity or cleanup.
+
+### What do the automatic callbacks send when HDMI timing disappears?
+
+**A zero-size update for that input.** In both C1 03.53.45 orders,
+the [timing job](#can-the-two-hdmi-plug-ins-accept-independent-1080p60-signals)
+continued through the signal and video notifications. Unlike the
+[earlier metadata test](#can-each-hdmi-source-supply-its-own-video-metadata),
+the guest did not call changeVideoInfo itself. The saved HDMI plug-in
+(`f6b8e5c055b4`, `0x4060a → 0x3e378 → 0x3e3da/0x3e3e2`) called both
+methods on the matching source. The connector (`c7cffeb1437f`,
+`0x18a78–0x18ab6`) queued five video records per order.
+
+Both initial updates described 1080p60. Only the changing source sent
+the next three. At 50 Hz it was ready. With timing removed the width,
+height and rate fell to zero and `isRenderingReady` became false.
+At 60 Hz all four fields recovered.
+
+Passing the queued payloads directly to saved videooutput changed the
+affected size to zero and back. Both windows and sink assignments stayed
+in place and neither mute mask changed. The service requested no mute
+during those three updates. This covers the handler in isolation.
+The guest supplied the two display connections, skipped ancillary HDMI
+rules and stopped short of checking delivery by a connected AV worker.
+No physical freeze, blank, recovery or release can be inferred.
+
+### Does a timing loss make the connected worker reacquire the scaler?
+
+**No in both simulated startup orders.** On C1 03.53.45 the saved AV
+connector (`c7cffeb1437f`) dispatched the video job
+(`0x18ab6 → 0x1dbfc → 0x1d940`). All five outbound `setVideoData`
+bodies at `0x1227e` matched the [queued records](#what-do-the-automatic-callbacks-send-when-hdmi-timing-disappears),
+including the zero-size update. Each job queued a connection check
+(`0x171c2 → 0x1bf60`). Running all five added no acquisition or
+connection to the two made during startup. The paired receiver grants,
+three SUB units for HDMI 1 and MAIN for HDMI 4 remained assigned.
+
+The guest supplied [HDMI 1's secondary role](#does-a-separate-scaler-prevent-a-late-hdmi-start)
+before render, dispatched jobs explicitly and supplied successful
+service replies. Signal loss after connection cannot serve as a release
+signal here. App delivery, hardware blanking and cleanup remain unknown.
+
+### Can one HDMI pane start while the other waits for timing?
+
+**Yes at the level of mute requests in both C1 03.53.45 simulations.**
+We started the first input with power present and zero timing. The
+[connected worker](#does-a-timing-loss-make-the-connected-worker-reacquire-the-scaler)
+requested its scaler and connected before the first timing sample.
+The HDMI plug-in reported `TRANSITION` twice, sending one zero-size
+record. The second input started with a valid 1080p60 timing.
+
+| Saved videooutput handler input | First pane mask | Second pane mask |
+|---|---:|---:|
+| First connect and zero-size record | 18 | — |
+| First window set | 2 | — |
+| Second connect and valid video record | 2 | 16 |
+| Second window set | 2 | 0 |
+| First input gets 1080p60 | 0 | 0 |
+
+Only the second pane requested unmute when its window was set. The
+first requested unmute when its own ready record arrived. Neither
+reconnected. Initial absence of timing kept a mute bit set that a
+[later loss](#what-do-the-automatic-callbacks-send-when-hdmi-timing-disappears)
+did not restore. A muted pane can still occupy a scaler.
+
+The guest supplied HDMI 1's role and foreground before the first timing
+sample, then passed worker output to the [display fixture](#can-each-hdmi-source-supply-its-own-video-metadata)
+with explicit windows. No AV mute delivery or visible output was tested.
+
+### Which timing survives when signals change before foreground?
+
+**Only the latest per input in both startup orders.** The
+[previous cache test](#can-each-hdmi-source-supply-its-own-video-metadata)
+covered one early record per source. Here both saved C1 03.53.45 HDMI
+plug-ins first reported 1080p60. Before foreground, the first changed to
+50 Hz and the second lost timing. All four automatic metadata workers
+ran. No scaler request or outbound video record had been sent.
+
+With foreground delivered in reverse startup order, each connection
+sent exactly one record. The second sent zero dimensions and readiness
+false. The first sent 1080p50. The [display fixture](#can-one-hdmi-pane-start-while-the-other-waits-for-timing)
+kept only the second pane muted after setting both windows. No stale
+60 Hz record was sent. The guest used the [same connector sites](#does-a-timing-loss-make-the-connected-worker-reacquire-the-scaler),
+supplied HDMI 1's role, normal windows and successful service replies.
+This establishes no app control over foreground order or physical output.
+
+### Does backgrounding the app release both HDMI paths?
+
+**It released both scalers and retained both receivers in the model.**
+The C1 03.53.45 media server (`1f3a45553139`, subscriptions at
+`0x5bce4`, app status at `0x4de48`) produced one update per child for
+each app event. We passed each status, app type and provider to the
+matching [proxy callback](#can-a-stopped-hdmi-pane-still-compete-for-main)
+at `0x6cd8`. Both normal windows queued disconnect (`0x170b0 → 0x1ce48`).
+After the workers ran, only HDMI_INPUT and VHDMIRX remained assigned.
+
+While backgrounded, both retained pipelines sampled changed timing.
+One reported 50 Hz and the other lost timing. Neither forwarded video
+data until foreground. Both then reacquired their original scaler indices
+and sent their latest records, even the one with zero size. Both startup
+orders gave the same result with the [secondary role](#does-a-separate-scaler-prevent-a-late-hdmi-start)
+supplied just once.
+
+Do not count background as full cleanup. The guest supplied app events,
+retained pipelines, serialized work and successful display replies.
+Actual app suspension, physical removal and other clients were outside
+this replay.
+
+### Does losing one caller close both HDMI sessions?
+
+**Two close requests reached two unload entries in the C1 03.53.45
+guest.** The [earlier monitor test](#which-hdmi-pipeline-does-the-service-monitor-close)
+used different callers. Here both unlocked HDMI sessions belonged to
+one synthetic caller. Two adds (`utp-dvb` `745ff06f5eef`, `0x4fef4c`)
+issued one monitor subscription. The connected event sent no close.
+The disconnect callback (`0x4fedfc → 0x4ff1fc`) matched both sessions.
+
+Each passed `0x4ff3a4 → 0x5c4b1a → 0x5d081c` with its own pipeline ID.
+The second call needed no completion of the first in the model. We
+copied both JSON bodies and passed them in order to the saved HDMI
+parser (`4caec3536b68`, `0x5d5e8`). Both reached their respective
+watcher and purpose 32 unload (`7e497c76c377`, `0x7b05c → 0x96424 →
+0x36318`). Swapping the two session mappings reversed the unload order.
+
+The guest supplied session records, open success, callback binding,
+transport and watcher records. It stopped both backend calls at unload
+entry. Creating both sessions, recovery while either is locked, display
+teardown and the last hardware read remain unproven.
+
+### Does a busy HDMI session delay the other close?
+
+**The other close proceeded in both modeled port orders.** With the
+[first matched session](#does-losing-one-caller-close-both-hdmi-sessions)
+locked for a switch, C1 03.53.45 `utp-dvb` (`745ff06f5eef`) took
+the busy branch (`0x5c4b56–0x5c4b8a`, error −108). The guest modeled
+exception delivery to `0x4ff482`. The monitor registered a wait for
+`closeBroadcast` on that session (`0x4ff4d6 → 0x61add2`) and sent
+the other pipeline's close while the first remained locked.
+
+The guest cleared the lock and invoked `onRetry` at `0x4ff6a4` using
+the saved request key. The monitor erased the pending entry and sent
+the remaining close. This checks ordering only. Signal delivery, timeout
+and display cleanup were outside this test.
+
+### Does the switch reply trigger the deferred HDMI close?
+
+**Yes for both reply outcomes on each port in the model.** The
+[busy-session test](#does-a-busy-hdmi-session-delay-the-other-close)
+called retry directly. Here C1 03.53.45 `utp-dvb` (`745ff06f5eef`)
+constructed the session signals at `0x619112` and bound the monitor
+to the busy session at `0x4ff566`. We supplied a switch completion at
+`0x5c7ed6` after the other close was sent.
+
+Success changed the stored port and passed through an intermediate
+unlock without notification (`0x5c803e`). A negative provider result
+kept the old port. Both paths called unlock with notification
+(`0x5c841e → 0x619b4e`). At that point **only one close had been sent**.
+
+The guest dispatched the zero-delay timer registered at `0x4c80f2`.
+Its callback (`0x4c813c → 0x61bf50 → 0x619756`) delivered the signal
+and ran `onRetry` at `0x4ff6a4`. The outstanding entry cleared.
+Both close payloads reached their respective HDMI watcher and unload
+entry in all four cases.
+
+This covers a received response. We modeled exception delivery, the
+GLib queue, transport and synthetic session records. A missing reply,
+completed display shutdown and physical read retirement remain open.
+
+### What bounds the wait for a missing HDMI switch reply?
+
+**No explicit timeout on the tested outgoing call.** The C1 03.53.45
+DVB provider configuration (`provider-extinputs.json`, `59ebef35ed88`,
+lines 4–7) supplies no timeout for HDMI. The saved `utp-dvb`
+(`745ff06f5eef`) initialized the field to zero (`0x5d59c6–0x5d59c8`)
+and left it unchanged at `0x5cfeb8–0x5cfee0`.
+
+The guest passed that HDMI row through `TVPlayer::call` (`0x5d0b14`,
+`0x5d0b38`) and `LSCaller::CallOneReply` (`0x4b90fe–0x4b910e`).
+It sent the modeled non-subscribing switch without calling
+`LSCallSetTimeout`. A separate in-memory value of 1234 reached that
+setter. This checks only this call site. The replay used simulated
+transport and establishes no system-wide deadline or missing-reply
+recovery. [Reply-driven cleanup](#does-the-switch-reply-trigger-the-deferred-hdmi-close)
+cannot provide a bounded shutdown guarantee by itself.
+
+### Can one caller open two separate HDMI sessions?
+
+**Yes at the C1 DVB manager with an empty boot key.** The
+[monitor replay](#does-losing-one-caller-close-both-hdmi-sessions)
+assumed two sessions. Here one synthetic caller and app supplied
+two different window IDs to `TVExternalManager::open` (`utp-dvb`,
+`745ff06f5eef`, 03.53.45, `0x5c3e98`). Its key generator
+(`0x5c4034 → 0x61a5ba`) advanced the counter to 1 then 2
+(`0x61dbb0–0x61dbb6`). The guest supplied formatting and a fixed
+suffix. Both calls added and locked their own session (`0x5c40ba →
+0x61a63c → 0x619112`, lock at `0x5c40e6`).
+
+Both records coexisted before either reply. The outgoing HDMI opens
+(`0x5c435a → 0x5d2c38 → 0x5d081c`) carried the same app ID, separate
+window IDs and `NormalWindow`. Neither specified a sink. Supplying
+two distinct backend replies in reverse order at `0x5c72b4 / 0x5c7800`
+unlocked each corresponding record. Lookup at `0x61a902 / 0x619378`
+returned the intended backend ID for each.
+
+This models transport and lifecycle callbacks. Boot session adoption,
+backend creation, permission to open, port selection and picture
+placement remain separate questions.
+
+### Do both ordinary requests reach HDMI service creation with separate keys?
+
+**Yes in the C1 backend replay.** One saved `extinput-integration`
+instance (`4caec3536b68`, 03.53.45) parsed both [generated open bodies](#can-one-caller-open-two-separate-hdmi-sessions)
+at `0x5d5e8` and entered `HdmiService::open` at `0x51008`.
+Both used the ordinary key-generation branch at `0x51842`. The
+second open found the first candidate in the existing list
+(`0x518dc–0x518f2`) and selected another. At `0x51486` the requests
+had distinct 16-character keys, mode 0 and service type 1.
+
+The guest supplied time and deterministic draws to exercise that
+comparison. It stopped before executing `createService`. This checks
+the two requests together. It does not guarantee unique keys under
+all conditions or establish separate watchers and output paths.
+
+### Does each backend key get its own HDMI watcher?
+
+**Two keys produced two distinct watchers and pipelines.** The
+C1 03.53.45 service manager (`libextinput-service`, `7e497c76c377`)
+accepted the [observed creation arguments](#do-both-ordinary-requests-reach-hdmi-service-creation-with-separate-keys)
+with two synthetic keys at `0x7b790`. Both took the creation branch
+(`0x7b91e → 0x7ae74`), constructed HDMI watchers at `0x85b6c` and
+entered `WatchPipeline` at `0x67ebc`.
+
+A second create for each key returned the original watcher and shared
+ownership record. The map held two entries throughout those repeats.
+Lookup at `0x7b05c` recovered the matching watcher and nested pipeline
+for each. An unknown key produced neither. This guest supplied the
+keys, worker and startup environment. It did not issue open or switch
+calls or allocate hardware.
+
+### Do both generated opens preserve the window and pipeline mapping?
+
+**Yes through both open replies in the C1 03.53.45 replay.** One HDMI
+service instance processed both [pending opens](#can-one-caller-open-two-separate-hdmi-sessions).
+This time the handler executed [service creation](#does-each-backend-key-get-its-own-hdmi-watcher)
+and returned two successful replies. The firmware set app ID, window ID
+and window type on each watcher (`4caec3536b68`, `0x51632 / 0x5163c /
+0x51646`). After the second open the saved getters (`7e497c76c377`,
+`0x8e4c4 / 0x8dfb4 / 0x8e0f8`) returned the shared app, the correct
+individual window and `NormalWindow` for both.
+
+The guest compared both request bodies and forwarded the HDMI handler's
+actual `returnValue` and `pipelineId` to the DVB callbacks in reverse
+order. Both logical records retained their matching backend ID. Each
+ID also matched its watcher's nested pipeline. This removes the earlier
+assumption of supplied successful backend replies.
+
+The two guests modeled IPC, worker launch, timers, ID generation inputs
+and an empty boot key. No physical input was selected. Distinct sessions
+still need separate display roles and verified cleanup.
+
+### Do the two switch requests reach their own HDMI watchers?
+
+**Yes up to logical port selection in both assignments.** Using the
+[actual open replies](#do-both-generated-opens-preserve-the-window-and-pipeline-mapping)
+in the C1 03.53.45 guests, both logical records called
+`TVExternalManager::switchExternalInput` (`745ff06f5eef`, `0x5c637c`).
+Each outbound body contained the corresponding backend ID and
+`portId`. Both logical sessions were still locked pending completion.
+
+One HDMI backend instance parsed both messages (`4caec3536b68`,
+`0x4e240`), looked up each service (`0x4e484`) and passed the
+requested port to its own watcher (`0x4e52a`). After both calls,
+`Watcher::getPort` (`7e497c76c377`, `0x8d71c`) returned 1 and 4
+for windows A and B. Reversing the requested ports returned 4 and 1
+with the same window order.
+
+The guest skipped callback registration and stopped at `0x4e52c`
+after `setPort` (`0x98d04`). The settings adapter, EDID decision
+and watcher switch at `0x4e626` had yet to run. This verifies logical
+routing only. Neither receiver activity nor a picture follows from it.
+
+### What does each HDMI watcher send to its pipeline?
+
+**Verified offline on C1 03.53.45.** In both assignments of HDMI 1 and
+HDMI 4, each switch reached its own `WatcherHDMI::_load` and pipeline.
+The load carried the expected port, distinct pipeline and `windowID`,
+shared `appID`, `NormalWindow` and the same two elements, `video-hdmi`
+and `video-sink`. Neither request named MAIN or SUB0.
+
+The [private replay](../build.md) followed the switch call at
+`extinput-integration+0x4e626` through the saved watcher at
+`libextinput+0x97678/0x97ab0/0x8706c`. It copied each request at
+`+0x87344` before the next switch reused its storage. The replay skipped
+callback registration, settings and EDID, supplied initialization guards
+and stopped before pipeline load. Receiver grants and live pictures remain unknown.
+
+### Do the watcher window identifiers survive into the video connector?
+
+**Verified offline on C1 03.53.45.** Both assignments reached the
+video proxy builder at `+0x57c4` with the shared app, the correct individual
+window, the matching pipeline and `HDMI`. The watcher’s `appID` and
+`windowID` worked in place of the earlier fixture’s `appId` and `windowId`.
+The scaler requests, connection messages, callbacks and video updates
+matched the stage 192 replay in both orders.
+
+The [private replay](../build.md) used the generated JSON with only
+`pipelineId` relabeled to match each simulated grant. It retained the
+earlier load envelope, manager entry and factory setup. HDMI 1 still
+required the simulated secondary role before render. This verifies
+identifier delivery only. The app cannot yet rely on that role or on
+simultaneous hardware operation.
+
+### Does the real manager entry keep both generated HDMI requests separate?
+
+**Verified offline on C1 03.53.45 in two linked simulations.** Both
+watchers submitted the shared app and their own pipeline IDs to TVRM.
+HDMI 1 requested input `0x006`, HDMI 4 requested `0x306` and both used
+watch purpose 32. Reversing the assignments reversed the input codes.
+
+The [replay](../build.md) followed GIBB (`98c22261bab5`) through
+`0x16510 → 0x24b68`. The first guest stopped each call at the TVRM
+request (`0x295c2`). In the second guest we reconstructed the load fields
+including `initialize`, an empty ID slot, `default` country group and
+`hdmi` plug-in. The manager parsed both entries from each watcher’s
+JSON, used the supplied full resource replies and returned through
+normal manager code. Both sources and sinks opened, retaining the stage
+206 windows, scaler requests and timing updates in both orders.
+
+This removes the shortcut into the factory at `0x253e2`. The two guests
+still use different ID labels. Plug-in loading, successful TVRM calls,
+scheduling and HDMI 1's secondary role were supplied. No real service
+arbitration, teardown, dual lock or TV picture was tested.
+
+### Which window does the receiver resource manager see?
+
+**Verified offline on C1 03.53.45.** Both video connectors received
+the expected individual window, but the TVRM client sent `reserved` for
+both auxiliary window IDs. Each `updatePipelineInfo` carried the same
+app and a separate pipeline ID. The top-level input selected HDMI 1 or 4
+and the watch purpose was 32. The nested auxiliary input and purpose
+were zero. Each `requestResource` and `notifyForeground` carried just
+the matching pipeline, input and purpose.
+
+The [replay](../build.md) used the manager load in both orders and the
+C1 TVRM client (`db04ad77bd0b`, `0x6ea0/0x5d8c/0x6a40`), capturing all
+six calls per order before transport at `0x4fd8`. Client initialization,
+successful replies, grants and HDMI 1's secondary display role were
+supplied. The repeated value alone says nothing about receiver eviction.
+
+### Does sharing the reserved window replace the first receiver?
+
+**No in four C1 03.53.45 simulations.** Both port orders with the
+media server app observer flag set and cleared kept two TVRM records,
+two HDMI inputs and two VHDMIRX units. After the second foreground
+notification we repeated the first one. TVRM changed its latest watch
+selection each time. The two allocations stayed unchanged.
+
+TVRM (`82b6ef471b79`) looks up the auxiliary record by pipeline ID at
+`0x47646–0x47656 → 0x474a4`. We checked all eight record slots with
+`0x47f80` and both allocation tables after each foreground call at
+`0x4f0e4`. The [private replay](../build.md) mapped the generated
+messages into native update and request arguments, including the same
+app, `reserved` window and initially empty nested input and purpose.
+The sender, service registration and observer flag were simulated.
+This checks receiver allocation only. No scaler, motion or TV test.
+
+### Does the latest watch selection displace a receiver?
+
+**No on the two ordinary loads in the C1 03.53.45 model.** After
+the two foreground notifications and a repeat of the first, a TVRM
+background notification cleared the latest watch entry. Foregrounding
+the other pipeline selected it again. The two receiver allocations
+stayed unchanged throughout, in either startup order.
+
+The saved TVRM (`82b6ef471b79`) writes the entry at `0x47a58` from
+`0x4f128` and `0x4f2ee`. Its direct reader at `0x44784` lies inside
+`_PM_DeterminePmUnitToRelease`. The [private replay](../build.md)
+observed no entry to that routine and no getter calls beyond the five
+explicit checks in each case. This does not cover a subsequent policy
+conflict, a video scaler request or hardware behavior.
+
+### Which owner loss releases both HDMI receivers?
+
+**Verified offline on C1 03.53.45.** With the same app and
+`reserved` window, losing a shared auxiliary client released both
+receiver grants. Giving HDMI 4 a different request caller alone had
+the same outcome. Giving it a distinct auxiliary client instead kept
+its input and VHDMIRX grant when HDMI 1's owner disappeared. Both
+orders agreed. An unrelated disconnect changed nothing. The latest
+watch label survived even when both allocation tables emptied.
+
+In TVRM (`82b6ef471b79`), the incoming handler obtains its caller
+at `0x261d4` and passes it into the controller at `0x26304–0x26308`.
+The helper checks the message application ID first and then the sender
+service name when absent (`0x24780–0x247ca`). The task stores that
+string at offset `0x44` (`0x6b0c6/0x6b0ee/0x726ca/0x72224–0x72238`).
+The update handler copies it into auxiliary offset `0x104` before
+`API_RM_UpdatePipelineInfo` (`0x64a74/0x64a88–0x64a9e`).
+
+The [six-case replay](../build.md) varied those native fields and
+invoked `API_RM_NotifyClientDisconnection` at `0x4f714`. It forwarded
+release lists to the simulated central allocator and supplied successful
+unregistration and destruction. The actual sender of each TVRM update
+remains unknown. Losing the foreground app does not by itself establish
+loss of that sender. Nothing here proves scaler release or read completion.
+
+### Do both HDMI pipelines use the same TVRM sender?
+
+**Yes at the outbound call in the C1 03.53.45 simulation.** In
+each startup order the saved GIBB connector built a process-specific
+`gibbs_<pid>` client name (`98c22261bab5`, `0x28d7a–0x28e82`).
+The TVRM client (`db04ad77bd0b`) supplied that suffix to the service
+registration at `0x3b3a`. All six updates, resource requests and
+foreground notifications passed the same registered handle to
+`LSCallOneReply` at `0x5040`. Their serialized payloads matched the
+[earlier messages](#which-window-does-the-receiver-resource-manager-see)
+with two distinct pipeline IDs.
+
+The [private replay](../build.md) used different synthetic process
+numbers across orders. It modeled decimal formatting, registration and
+replies. This establishes shared outbound transport within the modeled
+backend. The identity delivered by Luna and its actual disconnect
+notification remain unobserved. App exit alone cannot establish
+[receiver owner loss](#which-owner-loss-releases-both-hdmi-receivers)
+or physical display cleanup.
+
+### Does a failed second receiver load interrupt the first signal?
+
+**No in either simulated order on C1 03.53.45.** With only the first
+receiver granted, the second request received a synthetic error
+(`tvcoResult=-1`, empty resource list). GIBB (`98c22261bab5`,
+`0x2523e–0x25246`) returned an error from load. Only the first pipeline
+reached the element factory. The second sent no foreground notification
+and created no video connector. Two pipeline records remained registered
+at that point, so the error alone does not establish removal.
+
+The [replay](../build.md) checked both resource tables for the first
+input and scaler and changed its simulated 1080p signal from 60 to 50 Hz.
+The existing job reported `GOOD` again and sent the new frame rate in
+the original display context. No new scaler request was made. HDMI 1's
+secondary role and working service replies were supplied. This covers
+a received error only. There was no physical signal, missing reply,
+retry, watcher destruction or live TV test.
+
+### Can the failed pipeline accept a second receiver request?
+
+**Yes at GIBB load in both simulated orders on C1 03.53.45.**
+The second load received the [earlier synthetic refusal](#does-a-failed-second-receiver-load-interrupt-the-first-signal).
+The first input reported a new 50 Hz signal. An explicit second call
+to `PipelineBase::load` (`98c22261bab5`, `0x16510`) with a fresh request
+on the same failed pipeline and controller reached the manager again.
+This time TVRM supplied a late grant. The manager still held two records
+and created the second source and sink only once.
+
+The [private replay](../build.md) checked all eight TVRM calls against
+the successful pair with the second input's update and request repeated.
+The first kept its original grants, returned to 60 Hz and the second
+changed independently from 60 to 50 Hz in its own display context.
+The replay supplied the retry, HDMI 1's secondary role, signal values
+and worker dispatch. Whether the watcher sends that retry is a separate
+question. No physical frames or device behavior were tested.
+
+### Does a new switch retry the same watcher after a load error?
+
+**Yes for an explicit new request, offline on C1 03.53.45.** A
+supplied −1 at the second load call (`libextinput-service+0x87344`)
+produced a negative switch reply at `extinput-integration+0x4e240`.
+After delivering that result in a simulated completion envelope, only
+the second UTP session unlocked (`utp-dvb` `0x5c7ed6 → 0x5c83d4 →
+0x5c841e`). A new switch at `0x5c637c` used a fresh request key and
+the original pipeline and port. The same watcher reached load with
+identical header and JSON in both port orders.
+
+The [replay](../build.md) held the first switch at load, suppressed
+notification side effects and stopped at the second load attempt.
+The [manager retry](#can-the-failed-pipeline-accept-a-second-receiver-request)
+tested recovery separately. Neither test establishes automatic retry,
+physical playback or safe teardown.
+
+### Can the still capture command return a secondary frame?
+
+**Unsupported by the sampled image A dispatcher.** In C1 03.53.45
+kernel `10adace3603b`, `DE_IO_SetCaptureControl` (`0x6489d0`) emits
+command `0x54` with a 48-byte payload. Only the debug control at
+`0x63a394` directly called it in the scanned code below `0xd90000`.
+Indirect callers remain unknown.
+
+In image A (`87f5f0cf1733`), the listener at `0x116c4c/0x116c57`
+validates the header then dispatches the message. The [offline replay](../build.md)
+tested those steps separately. The synthetic header passed validation.
+With the first word set to 0 or 1, the dispatcher took the invalid IPC
+branch at `0xb9c7d → 0xba062` and returned zero with no modeled sends,
+calls or I/O writes. This supplies no secondary frame handoff. No
+hardware command or capture was attempted.
+
+### Can HDMI 1 keep sampling timing if its video sink is missing?
+
+**Yes in a fault simulation only.** On C1 03.53.45, both watcher
+requests still named `video-hdmi` and `video-sink`. The offline guest
+returned a registry miss only for HDMI 1's local sink. In both startup
+orders, GIBB (`98c22261bab5`, factory `0x1eb34`, result `0x25438`)
+returned one element for HDMI 1 and two for HDMI 4. Both load and play
+returned zero. Each receiver reported its own 60 → 50 Hz change.
+Only HDMI 4 delivered display metadata and requested MAIN. No secondary
+role was injected.
+
+The [replay](../build.md) observed the local plug-in lookups at
+`libelement-base+0x2a98a` (`951ffed42164`) and ran
+`WatchPipeline::_play` (`7e497c76c377`, `0x68db8`). No app-owned sink
+was substituted. The [stock configuration](#does-the-stock-switch-offer-an-hdmi-receiver-alone)
+always requested both elements. A simulated registry failure is no
+app option or reason to change an installed plug-in. It shows receiver
+timing can continue independently of the sink in this model. It
+provides no pixels, handoff or evidence of hardware cleanup.
+
+### Can the HDMI ready transition stop the display element alone?
+
+**No for the loaded pair on C1 03.53.45.** In both startup
+orders, the GIBB play entry (`98c22261bab5`, `0x17288`) ran before
+the HDMI 1 ready request (`0x17ee4`). The latter called
+`WatchPipeline::_ready` and `ElementController::ready`
+(`7e497c76c377`, `0x6903c → 0x604e8`). The stop loop at `0x60532`
+visited the HDMI 1 source and then its sink. Both states changed from
+`0x31` to `0x41`. The timing loop's run flag cleared on HDMI 1
+(`video-hdmi`, `f6b8e5c055b4`, `0x34f38 → 0x3b838`) and stayed set
+on HDMI 4. A cleared run flag does not confirm worker exit.
+
+Both scaler grants remained until the [offline replay](../build.md)
+dispatched the queued HDMI 1 disconnect. Only the SUB allocation
+cleared. HDMI 4 retained MAIN and sent fresh 50 Hz metadata.
+The test supplied a purpose 32 ready command, HDMI 1's secondary
+role, foreground, replies and scheduling. It stopped before any
+further watcher cleanup or hardware verification.
+
+### Does watcher pause preserve HDMI 1 timing?
+
+**Verified offline, no.** On C1 03.53.45 the watcher supplied `play`
+with country group `default` and `pause` with an empty group. Both
+carried purpose 32, the original port and only `pipelineId` in the
+payload. Replaying those fields gave the [same result as ready](#can-the-hdmi-ready-transition-stop-the-display-element-alone)
+in both startup orders. HDMI 1 stopped polling and its sink stopped.
+HDMI 4 still reported a fresh 50 Hz change. Neither receiver grant
+was returned by that transition.
+
+The first guest followed `libextinput-service` (`7e497c76c377`) through
+the successful load branch at `+0x87348` with supplied success state,
+skipped settings, mute and screensaver work and captured the requests at
+`+0x87924` and `+0x97182`. Pause was invoked explicitly. The second guest
+reconstructed those fields under local pipeline IDs with a supplied
+secondary role and modeled service replies. No end-to-end IPC, hardware
+stop or physical cleanup was tested.
+
+### Can a window size event release the HDMI 1 scaler?
+
+**No in the two loaded C1 03.53.45 normal windows.** Both
+`libav-connector` instances (`c7cffeb1437f`, `+0x142d2`) registered
+`dstRectChangedCallback` at `+0x143dc`. In both startup orders the
+[offline guest](../build.md) delivered 960×540, 0×0 and 960×540 to
+HDMI 1. Its cached width and height followed every change at `+0x14402`.
+The next callback slot at object offset `+0x8c` was empty at `+0x14412`.
+The implementor's subscriber slot at `+0xb8` was also empty.
+HDMI 4's state stayed unchanged. No worker was queued and neither
+allocation changed.
+
+The test supplied the HDMI 1 secondary role, foreground and registration
+success. It exercised the library callback directly. Whether the real
+compositor ever reports zero dimensions is unknown.
+
+### Does the receiver losing MAIN still report fresh timing?
+
+**Yes in both simulated takeovers on C1 03.53.45.** With both stock
+sinks present and neither role changed, the second connector requested
+MAIN. The resource manager asked the first child to release it.
+The first disconnected and returned MAIN, then the second connected.
+Both retained their receiver allocations. Each loaded HDMI element
+reported its own new 1080p50 timing and `GOOD` after the transfer.
+Only the new MAIN owner forwarded the change to video output.
+Neither timing change triggered a scaler request.
+
+The [replay](../build.md) used the [queue policy path](#queue-and-callback-order)
+with the two loaded GIBB pipelines. At `libav-connector+0xd8f0`
+(`c7cffeb1437f`) it suspended the second request and passed the generated
+release list to the first live guest proxy (`bcbd9740e258`, `+0x72c0`).
+It dispatched `+0x18cf0` and `+0x1ce48` on the connector, checked
+disconnect at `+0x123a6` and release at `+0xd850`, then resumed the
+second with the manager's completion. After changing each supplied
+timing separately, it checked the original receiver tasks
+(`f6b8e5c055b4`, `+0x40574`), the linked metadata and outgoing
+`setVideoData` at connector `+0x1227e`.
+
+Activity times, registration, foreground, scheduling, IPC and successful
+display replies were modeled. This covers the immediate policy transfer
+without a later reactivation or backend unload. It gives one display
+connection and two timing reports. Physical frames remain unknown.
+
+### Can the displaced pane use a late secondary role?
+
+**Yes in the C1 03.53.45 model with explicit local delivery.** After
+the [MAIN takeover](#does-the-receiver-losing-main-still-report-fresh-timing)
+both receivers had reported a new 50 Hz signal. The displaced proxy
+then received `setSink` with `sub_video` at `libav-proxy+0x6bc8`
+(`bcbd9740e258`). It queued one connector worker
+(`c7cffeb1437f`, `+0x1bf60`), acquired SUB units 2, 1 and 0, and sent
+a SUB0 connect for the original context and port. Its cached 50 Hz
+metadata went out before another receiver poll. The second pane kept
+MAIN. Both subsequently sent separate 60 Hz updates with no more
+acquisitions. Reversing the ports gave the same sequence.
+
+The [guest](../build.md) called the proxy directly after the release.
+No [app-permitted sender](#move-hdmi-1-to-sub0-before-opening-hdmi-4)
+was established. This path first used MAIN and cannot satisfy the
+single-input test with MAIN idle. It modeled successful service replies,
+without physical output or cleanup.
+
+### Does video output reuse the old window on SUB0?
+
+**Yes in all four offline cases on C1 03.53.45.** One registration
+per context sufficed. After the first context disconnected and the
+second took MAIN, the [returning context](#can-the-displaced-pane-use-a-late-secondary-role)
+connected on SUB0 with mute mask 2. Its cached 50 Hz metadata cleared
+the mask and requested unmute **before** another window command.
+The new MAIN owner stayed unmuted through both later 60 Hz updates.
+
+The old 960×540 rectangle survived. With the first pane centered at
+x = 480 and the second starting at x = 960, their stored positions
+overlapped by 480 pixels at unmute. Starting the first at x = 0 kept
+the two positions separate in both jack orders. For any future managed
+transfer, assign the final positions before the handoff. No actual
+overlap or visible pictures were measured.
+
+The [replay](../build.md) used the saved video output handler
+(`e3f86a398e68`, disconnect `+0x6ec1c`, video data `+0x6cce4`),
+read each client's rectangle at `+0x9c` and checked outgoing
+`setAvMute` requests. Its adjacent `capture.py` (`adf7a50e54ff`)
+checks the full connector payloads (`0a3869d8c88e`) against the paired
+guest. Registration and window commands were supplied. This was
+one-way replay with modeled hardware and the same local role assumption.
+
+### Which scaler does unload release after the transfer?
+
+**Only the departing pane's scaler in all four C1 03.53.45 simulations.**
+After the [late role change](#can-the-displaced-pane-use-a-late-secondary-role)
+we unloaded either pane in each startup order. With HDMI 1 returning
+on SUB0, unloading it closed its receiver first. At unload return all
+three SUB units were **still held**. Dispatching the queued disconnect
+then released SUB indices 2, 1 and 0, with each index listed twice.
+HDMI 4 kept MAIN and reported a new 1080p50 signal through the same
+display context. Unloading MAIN instead released only MAIN. With the
+jacks reversed, the release followed the final role in both cases.
+
+The [guest](../build.md) used the [GIBB unload path](#does-unloading-one-hdmi-receiver-restart-the-other)
+and delivered `libav-connector` (`c7cffeb1437f`) worker `+0x1ce48`,
+disconnect `+0x123a6` and release `+0xd850` to modeled services.
+It retained a lookup reference and supplied successful replies, the
+HDMI worker wait and the local role. This verifies logical release
+order only. Physical removal, final destruction and client loss remain open.
+
+### Can a connected HDMI child move off MAIN before its peer starts?
+
+**Yes with a supplied local role on C1 03.53.45.** The first HDMI
+child had already acquired MAIN, connected and sent 1080p60 metadata.
+We delivered `sub_video` directly to its proxy. Before the new worker
+ran, the connector disconnected the old context from MAIN and the
+server returned an empty allocation for that child. The queued worker
+acquired all three SUB units and connected the same context to SUB0.
+It resent the original timing. The second pipeline started on MAIN
+without asking the first to release anything. Both then reported
+independent 50 Hz changes. Reversing the ports gave the same result.
+
+The [replay](../build.md) used the [running move path](#move-hdmi-1-to-sub0-before-opening-hdmi-4)
+through `libav-proxy` (`bcbd9740e258`, `+0x6bc8`), connector
+(`c7cffeb1437f`, release `+0xd850`, worker `+0x1bf60`) and
+`media-server` (`1f3a45553139`, `+0x584a8`). Both receiver grants were
+staged in advance. The second GIBB pipeline had yet to load at the
+move. Modeled replies and direct local delivery do not establish an
+app-permitted sender or physical cleanup. This sequence also uses MAIN
+first and cannot qualify as a solo SUB0 start.
+
+### Does receiver close require a completed timing worker?
+
+**No in the C1 03.53.45 model.** During [unload after the transfer](#which-scaler-does-unload-release-after-the-transfer)
+we suspended receiver close at the worker wait in `video-hdmi`
+(`f6b8e5c055b4`, `+0x3b9ce`). A SUB0 disconnect was already queued.
+Both startup orders gave the same two outcomes.
+
+- With polling disabled, the worker took the exit branch from
+  `+0x40574` through reset at `+0x3ea10`, attempted a sink reset
+  at `+0x3a8b4` and set completion at `+0x3b988`. No additional display
+  work or metadata appeared before unload returned.
+- With completion still clear the wait at `+0x3b84c` built a
+  three-second deadline and called timed wait at `+0x3b8dc`.
+  Supplying expiry and a clock at that deadline reached receiver
+  disconnect and close (`+0x3b9d8`, `+0x3b9e2`) with completion still clear.
+
+Both cases returned success and released SUB only after dispatching the
+display worker. The peer kept MAIN and reported a new 50 Hz change.
+The [four runs](../build.md) used the same held lookup, supplied role
+and simulated replies. No late worker was run after timed-out close.
+The deadline is a receiver wait, with no evidence of a GSC1 drain.
+
+### Can the displaced pane stay selected after a completed pause?
+
+**Yes at the modeled receiver, with neither role changed.** In both
+C1 03.53.45 orders we applied the [pause fields](#does-watcher-pause-preserve-hdmi-1-timing)
+to the child that had [lost MAIN](#does-the-receiver-losing-main-still-report-fresh-timing).
+This time the HDMI worker exited while still linked. It reset only
+its own context to 0×0 at 0 Hz before marking completion
+(`video-hdmi`, `f6b8e5c055b4`, `+0x3a8b4`, `+0x3b988`).
+Disconnect and the reset worker ran. Two JSON diagnostics appeared
+on the empty disconnect. No new scaler request or outgoing metadata
+followed, even after another foreground notification.
+
+The [guest](../build.md) checked both receiver activation bytes at
+`+0xea9`. Both stayed set. An explicit timing query on the paused
+handle reached the correct simulated port and returned the changed
+60 Hz value. The peer on MAIN sent its own 60 Hz update. The receiver
+provider at kernel `10adace3603b` `+0x6f7478` was supplied. This checks
+selection and request routing. It establishes no autonomous sampling
+after pause, physical lock, app access to pause or frame handoff.
+
+### Does the UTP provider translate stop into pause?
+
+**No on the saved C1 03.53.45 DVB route.** Using two opened sessions
+and supplied successful switch completions, the [manager and provider
+guests](../build.md) followed each logical session to its own backend
+pipeline. The app's `stop` request went to `extinputs.hdmi/stop`.
+A separate offline `pause` control went to `extinputs.hdmi/pause`.
+Neither dispatch set a call timeout. Swapping the ports gave the same
+split. This takes the [earlier mismatch](../device-tests/archive/c1-hdmi-preparation-2026-11-14.md)
+through provider dispatch.
+
+- `utp-dvb` (`745ff06f5eef`) entered stop at `+0x5c5b80` and pause at
+  `+0x5c5384`. We replayed both generated calls through the [configured
+  provider](#what-bounds-the-wait-for-a-missing-hdmi-switch-reply)
+  at `+0x5d081c` and recorded the URI and body at `+0x485184`.
+- The [native request](../../native/phase2-hdmi-picture/session.cpp#L49-L72)
+  uses stop, then close. The [four-method grant](../../native/phase2-hdmi-window/policy/hdmiwindow-utp.api.json)
+  omits pause. The saved HDMI constructor annotations (`4caec3536b68`,
+  `+0x5b742`, `+0x5b7a6`) include pause and close but no stop.
+
+Transport was simulated. No actual stop failure or unregistered method
+on the running TV is inferred. The [paused receiver](#can-the-displaced-pane-stay-selected-after-a-completed-pause)
+is not an established app-controlled state.
+
+### Can close reach the HDMI watcher after a negative stop reply?
+
+**Yes for an explicit close after a delivered result.** On C1 03.53.45
+the [paired guest](../build.md) used the request keys created by the two
+stop calls in `utp-dvb` (`745ff06f5eef`, `+0x5c60c4`). We delivered a
+negative stop result for the first session and a positive one for the
+second. Each completion entered `onBroadcastDone` at `+0x5c83d4`
+and unlocked only its own session. The [native sequence](../../native/phase2-hdmi-picture/session.cpp#L173-L184)
+then explicitly requests close. In both assignments `+0x5c4b1a`
+emitted close for the same backend ID used by that session's switch.
+
+Replaying each message through the original HDMI service
+(`4caec3536b68`, `+0x5a288`) reached the matching watcher
+(`7e497c76c377`, `+0x96424`) and pipeline unload at `+0x36318`.
+Both carried `release`, the original input, purpose 32 and only
+`pipelineId` in the payload. We supplied successful load state and
+completion envelopes, skipped settings and stopped at unload.
+These results cover neither missing replies nor actual teardown.
+
+### Can a pending stop prevent close from reaching HDMI?
+
+**Yes at the C1 03.53.45 manager.** In both port assignments we
+withheld the first stop completion. Closing that session reached
+the busy exception (−108) before any backend close was sent.
+The peer, with no pending request, could close directly. After a
+delayed negative completion, a fresh explicit close on the original
+session also went through. Each provider message reached only the
+matching [watcher unload entry](#can-close-reach-the-hdmi-watcher-after-a-negative-stop-reply).
+
+The [guest](../build.md) used the manager's actual stop lock
+(`utp-dvb` `745ff06f5eef`, `+0x5c60d8`) and close check at
+`+0x5c4b56 → +0x5c4b74`. It stopped at exception construction.
+The service's separate wait path at `+0x5631c8` was not exercised.
+The [caller's local deadline](../../native/phase2-hdmi-picture/session.h#L65-L66)
+does not establish that the provider unlocked. Automatic recovery,
+bounded cleanup and physical release remain unknown. Direct close
+is a simulation control, with no change to the installed sequence.
+
+### Does final sink destruction release the scaler before the receiver?
+
+**Yes in all four successful offline closes.** Using the direct close
+fields from the [pending stop replay](#can-a-pending-stop-prevent-close-from-reaching-hdmi)
+with local pipeline aliases, the guest omitted the extra GIBB lookup at
+`0x193f0`. After the supplied role change it closed either pane in
+both jack orders. GIBB `98c22261bab5` at `0x1895c` closed the HDMI
+source handle first. The receiver grant remained held.
+
+- Sink destruction (`61fcee10303e`, `0x8c88`) reached proxy
+  `bcbd9740e258` at `0x5bf6/0x5c04` and connector `c7cffeb1437f`
+  at `0x1ca54`. While the modeled join at `0x1cce6` waited, the
+  queued disconnect (`0x1ce48 → 0x1bf80 → 0x123a6`) reached the
+  media server release at `0x584a8`. Only the closing pane lost
+  its scaler. Both receivers still had grants.
+- After quit, the inline disconnect at `0x1cc02` found an empty
+  allocation. The worker ran twice in total but sent just one
+  disconnect and one release. Video unregister at `0x128be` named
+  only the retiring context. Proxy destruction (`0x5cd8`) repeated
+  finalization without a further release. The connector and video
+  destructors ran before the resource client destruction stub at
+  proxy `0x5d28` and receiver grant return at `0x23f5c`.
+- Unload returned zero. The peer kept both grants and sent fresh
+  50 Hz timing on its own context. The empty video resource registration
+  remained in the simulated server. IPC success, joins and resource
+  client shutdown were modeled. This verifies software ordering only.
+  Physical removal and outstanding hardware reads remain unknown.
+
+### Does the video resource destructor retry a lost release?
+
+**No retry in eight offline cases.** The [final sink replay](#does-final-sink-destruction-release-the-scaler-before-the-receiver)
+modeled the resource client. For each of its four release lists we
+registered an `avconnector` client, seeded a matching grant in the C1
+media server and ran the saved client (`5f731199a4af`) with both send
+results. Finalize at `0x7910` preserved the ID. Release at `0xa764`
+returned 1 even when the modeled send at `0x6918` returned false.
+
+Destruction at `0x7624` reached transport stop, join and transport
+destruction (`0x764a/0x7654/0x7660`). No second release or explicit
+`unregisterPipeline` went out. With delivery to server `0x584a8` the
+registration was empty. Without delivery it still held MAIN or all three
+SUB indices at this boundary. Constructor state, thread operations,
+callbacks and transport were modeled. No later transport loss notification
+was delivered. This result gives no evidence of a permanent leak or a
+physical stop. Close the destructor investigation.
+
+### Can the stock dump location select HDMI 1 at startup?
+
+**No in the eight offline selections.** This is a different entry
+from the [two VTM initializers](#can-either-installed-vtm-helper-consume-the-secondary-writer).
+The C1 HAL `7dfc0463b0f1` checks the device at `0xdf72e` in
+`HAL_VT_SetVideoFrameOutputDeviceDumpLocation`. Devices 1, 2 and 3
+returned −1 for both locations. Device zero queried source size for
+window zero at `0xdf852` or capacity at `0xdf892`. The two
+`KADP_DE_CmdVTM` calls (`0xdf786/0xdf78e`) passed device 0 with
+location 0 or 1. Region and output state also check zero
+(`0xe0418/0xdfe7e`, inspection). The public
+[O20 declaration](#what-does-lgs-public-o20-archive-show) separates
+window from source/display location (`include/de_kapi.h:1995,2001`).
+
+In adapter `bc5d0041ac15` at `0xd89b0`, command 4 returned −5 at
+modeled capacity width 1920 and wrote geometry at 3840. Command 1
+stored either location at record +0x64 (`0xd8bd2`). Neither changed
++0x1c, which image A `87f5f0cf1733` reads at `0xb58b0`.
+Applying those writes to the saved SetVTM configuration before 0x4d
+selected IPP3 tag 0x61, [MAIN feedback](#can-ipp3-select-hdmi-1-while-hdmi-4-keeps-main),
+for both jack orders, both capacity values and both locations with the
+four-window writer active. Two diagnostic controls substituting 1 at
++0x1c selected display feedback 0x40. No stock command was inferred
+from those controls. Initialization, capacity, source size, first
+record mapping and scheduling were modeled. No frame or TV access.
+
+### Can a later dump location update switch IPP3 to CVI2?
+
+**No in the modeled callback.** After baseline startup we applied
+the [same command writes](#can-the-stock-dump-location-select-hdmi-1-at-startup)
+to shared memory. The image A IPP3 manager at `0xa0dc` had applied the
+row and returned −16. We called `MCU_DE_IO_RunFrameForWebOS` at
+`0xb5bfc` directly with that current row and a synthetic descriptor.
+
+In all eight combinations the callback revisited configuration at
+`0xb5c9d → 0xb5798`. Changed records were copied at `0xb57f6`,
+including location at +0x64 in the cache at `0x3ffe243c`.
+An unchanged record skipped the copy. Neither location reopened
+the row. The pending tag stayed 0x61 with distinct MAIN and secondary
+selectors. Both +0x1c controls reached `0xbcf5c` and selected 0x40.
+This closes the dump-location setter as a source selector in this
+path. Automatic callback delivery and working capture remain unknown.
+
+### Does QUAD device 1 track the IPP1 buffer index?
+
+**No in four offline comparisons.** Unlike the dump-location setter,
+`HAL_VT_QUAD_GetFrameBufferIndex` (C1 HAL `7dfc0463b0f1`,
+`0xe0ce4–0xe0d12`) accepts devices 0 and 1. Adapter `bc5d0041ac15`
+sets up four pointers 0x80 apart (`0xd7ec6–0xd7ed6`). The index getter
+selects a pointer and reads one word at +0x44 (`0xd813c–0xd8156`).
+Distinct word markers put the reads at +0x44/+0xc4 with the layout
+value set to 4, and +0xc4/+0x1c4 with value 5. Neither getter wrote
+to the mapped records.
+
+Only the first layout was compared to the firmware. For both capacity
+values and both jack orders we supplied the [QUAD initialization](#can-either-installed-vtm-helper-consume-the-secondary-writer)
+and invoked the [image A callback](#can-a-later-dump-location-update-switch-ipp3-to-cvi2)
+with a synthetic descriptor after manager result −16. The callback
+wrote two halfwords at +0xc4/+0xc6 from `0x50204848` at
+`0xb5d62/0xb5d65`. Seven more IPP1 updates rotated three distinct
+pairs without writing the monitored record. Both getter results
+stayed fixed. Layout selection on the TV, automatic delivery, capture
+with a working manager and real frames remain unknown.
+
+### Does QUAD device 1 return the IPP1 buffer pairs?
+
+**No match in the same four [offline writer comparisons](#does-quad-device-1-track-the-ipp1-buffer-index).**
+The C1 HAL `7dfc0463b0f1` sets a count of three at `0xe08c2/0xe08ea`.
+`HAL_VT_QUAD_GetFrameBufferProperty` accepts device 1, calls
+`KADP_DE_GetVTMStatus` at `0xe0a82` and retries if the first
+word of the first pair is −1 (`0xe0a74–0xe0a8e`). An all-ones
+control failed after 50 modeled polls. With the callback records,
+both devices returned success on the first poll.
+
+Marker controls confirmed that the same adapter layout choice
+(`bc5d0041ac15`, `0xd825a–0xd826e`) selects the record. The HAL
+copied three pairs from offsets +0x1c/+0x30, +0x20/+0x34 and
++0x24/+0x38 within it (`0xe0ace–0xe0aee`). With layout value 4,
+device 1 returned `[0,0], [0,3], [0,0]` before and after the
+seven updates. Device 0 returned the seeded base and five −1 words.
+No returned word was used as an address. The callback used a simulated
+descriptor and the manager had returned −16. Success alone cannot
+qualify these results as frames or establish safe ownership.
+
+### Does a successful QUAD wait prove a frame arrived?
+
+**No. The HAL reported success even after a timeout.** For device 0
+or 1, `HAL_VT_QUAD_WaitVsync` (`7dfc0463b0f1`, `0xe0e40–0xe0e7e`)
+sent the device number to adapter `bc5d0041ac15`. Its GetVTM routine
+at `0xd7f90–0xd7fb0` emitted `0x80806159`. C1 kernel `10adace3603b`
+copied the 128 bytes and selected wait 2 for device 0 or wait 3 for
+device 1 (`0x63e63c–0x63e658`, `0x63f024–0x63f030`). These reached
+`VIDEO_WEL_WaitVsync` at `0x6512d0` and `VIDEO_WER_WaitVsync` at
+`0x6513d8` respectively.
+
+With the matching flag cleared during the first modeled sleep, both
+inner waits returned 0. Without any flag clear, both returned −62
+after ten sleeps. All four calls reached the HAL with result 0.
+The device 1 branch already zeroed the result at `0x64bbb8`.
+No index came back in the request. The simulated flag clears establish
+no link to IPP1. The kernel's MCU handlers at `0x650c20/0x650c58`
+clear distinct flags and wake separate queues. Their input source
+remains to be established. File state, copying, scheduler and wake
+delivery were modeled. No frame or live TV was involved.
+
+### Does the O20 interrupt wake QUAD device 1?
+
+**No on the C1 driver path.** The previous [QUAD wait](#does-a-successful-quad-wait-prove-a-frame-arrived)
+supplied a flag clear. This time the guest suspended the wait, dispatched
+`DE_IPC_interrupt` in kernel `10adace3603b` and ran the functions
+from its scheduled tasklet records. LG's [O20 header](#what-does-lgs-public-o20-archive-show)
+`include/base_types.h` (`4d8a1ef19231`, lines 185, 189, 196–197)
+puts O20 revisions in 0x2400–0x24ff. All exceed the comparison
+at `0x652020–0x65202c`.
+
+| Supplied status | Scheduled work with unchanged mute | Queue reached |
+|---|---|---|
+| Bit 24, revision ≤0x199f | `0x652214 → 0x650c58` | WER, device 1 |
+| Bit 24, newer revisions | `0x652030 → 0x651e40` | General VSYNC |
+| Bit 25, both branches | `0x652174 → 0x650c20` | WEL, device 0 |
+
+All 36 combinations of six revisions, either waiter and the two bits
+alone or together matched. On O20, device 1 always exhausted ten
+sleeps even with both bits set. The older control woke on bit 24.
+Image A `87f5f0cf1733` posts bit 25 at `0xb5e6e–0xb5e87` in
+`RunFrameForWebOS`. The table covers the modeled CPU dispatch.
+The status, revision, scheduler, tasklet enqueue, mute responses and
+wait primitives were simulated. No physical interrupt was observed.
+Close the QUAD device 1 path.
+
+### Which writer completes buffers in the VT source queue?
+
+**MAIN feedback in all four offline runs.** The [earlier manager
+failure](#can-a-later-dump-location-update-switch-ipp3-to-cvi2) was
+specific to its startup state. In that guest current MAIN +0xc8 was
+zero at image A `0x9d4f7–0x9d4fa`. With [both input tasks](#can-both-hdmi-processing-tasks-advance-independently)
+running, the field contained 1920×1080. We passed the kernel VTG
+location 0 startup record to 0x4d after eight updates. This used
+the kernel's VT path, distinct from HAL QUAD.
+
+- MAIN invoked the IPP3 manager at `0x8471 → 0xa0dc` for tag 0x61.
+  At `0xa375–0xa381` the guest called `0xb5bfc` with row
+  `0x3fffd280` and descriptor `0x3fff2ca8`. The latter supplied
+  the index at +0x245. Firmware stored it at shared +0x128
+  (`0xb5dfd`) and posted bit 25 at `0xb5e87`.
+- Four updates with only MAIN starts produced four posts with IPP1
+  stationary. Four with only IPP1 starts rotated all three secondary
+  pairs without a post. The three capture bases matched neither
+  writer's programmed bases. Both jack and task orders agreed.
+- In kernel `10adace3603b`, `vt_capture_thread` waited on WEL
+  (`0x670038–0x670048`). The getter read reply +0x90 at `0x66dd94`
+  from shared +0x98. With zero queue offset, the lookup at
+  `0x66fe68–0x66fe78` delivered 0, 1, 2 four times per run to
+  `vb2_buffer_done` and notification at `0x66ff84/0x66ff90`.
+
+The guest passed records between separate firmware and kernel models.
+It supplied timing, interrupt schedules, memory, an unused diagnostic
+argument, a successful wait per post, and three fresh queued entries
+per triplet. It intercepted completion and notification. No DMA,
+user buffer release, pixel content or hardware timing was verified.
+
+### Does display feedback complete an IPP1 buffer?
+
+**No in the modeled display branch.** With kernel VTG location 1
+the [same queue](#which-writer-completes-buffers-in-the-vt-source-queue)
+used tag 0x40. IPP1 alone rotated all three pairs before and after the
+display intervals. Neither four-update block produced a capture post.
+In between, we withheld both input starts and supplied bit 6 and
+bit 14 together at `0xc9014010` every 16667 modeled microseconds.
+
+In image A, `0x20398–0x2039e` and `0x206c0–0x206c6` posted 0x100
+and 0x200 on `0x3ffeeab0`. IPP3 took the start at `0x7a6ab` and
+entered the manager via `0x7a6d7`. All four jack and task combinations
+kept the same IPP3 descriptor at `0xa381` and produced indices
+0, 0, 1, 1, 2, 2 with IPP1 stationary. Kernel `0x66fe0c–0x66fe18`
+suppressed duplicates. Only 0, 1, 2 reached completion. The interrupt
+schedule was synthetic. No real frames or independent HDMI feed were
+observed.
+
+### Can CVI3 keep the first HDMI selection when MAIN changes?
+
+**Candidate in image A, with a supplied start mode.** The
+[previous VTG test](#can-ipp3-select-hdmi-1-while-hdmi-4-keeps-main)
+changed window 3 before or after setup. Instead, we started MAIN alone,
+started capture with the saved **location 2 branch control** and
+changed only window 0. No second source window or secondary display
+was set up. This is a different order from the solo SUB0 milestone.
+
+- With both HDMI orders, the first port was copied from MAIN at
+  `0xb591f–0xb5928`. IPP3 ran via `0x7a6d7` with tag 0x13.
+  After the new MAIN source, timing and region commands, the current
+  MAIN row and CVI0 changed to the second port. The IPP3 row and
+  selector at `0xc9000500` bits 14–17 kept the first code
+  (6 for HDMI 1, 0 for HDMI 4). The IPP1 address pair and slot 3
+  stayed zero.
+- Without an intervening disconnect, posts continued. With the
+  [MAIN close messages](#can-both-hdmi-processing-tasks-advance-independently)
+  and three idle updates, the manager returned −16 and stopped
+  posting until the new MAIN was active. In both orders, each of the
+  four cases then delivered nine indices in three complete rotations
+  to the [modeled VT queue](#which-writer-completes-buffers-in-the-vt-source-queue).
+  MAIN rotated four pairs distinct from the three sampled capture bases.
+
+The guest supplied 1080p60 timing blocks on CVI0 and CVI3, interrupts,
+coherent memory, modeled queue waits and location 2. It did not route
+physical HDMI signals into those blocks. The port code alone cannot
+prove which pixels reached capture. A stock start, upstream routing,
+continued receiver ownership, real frames and safe teardown are unknown.
+No TV trial.
+
+### Does 1080p HDMI request CVI3 automatically?
+
+**No in the two ordinary MAIN starts.** On C1 03.53.45 image A
+`87f5f0cf1733`, the [VTG start](#can-ipp3-select-hdmi-1-while-hdmi-4-keeps-main)
+can also choose CVI3 through MAIN flags at `0xb58b0–0xb58bd`.
+We tracked writes covering mask 0x600 in the pending and current
+MAIN rows at +0x10. On HDMI 1 and HDMI 4, every observed value was
+zero from setup through eight simulated 1080p60 updates.
+
+The video handler cleared these bits at `0xb483c`. The current row
+received the pending flags at `0x1e11f–0x1e12e`. The alternate path
+to setting the bits at `0xb47cc–0xb4820` checks mode 9 and dimensions
+above 4100 × 2300 at `0xb4744–0xb4762`. Each port reached the flag
+check at VT start. Location 0 gave tag 0x61 and location 1 gave 0x40
+in separate copies of that state. Neither selected 0x13. This covers
+the saved 1080p setup only. No TV test.
+
+### Does the CVI3 clock stay with the first jack?
+
+**No. Close the MAIN transfer idea.** We compared the four
+[location 2 simulations](#can-cvi3-keep-the-first-hdmi-selection-when-main-changes)
+with two successive MAIN HDMI selections in the saved C1 kernel
+`10adace3603b`. Neither selection addressed a secondary window.
+The [clock and data mapping](#do-the-hdmi-clock-and-data-selectors-agree)
+distinguishes clock index 3 from data code 6 for HDMI 1.
+
+| MAIN change | CVI3 data code | CVI3 clock index | Final source pair |
+|---|---|---|---|
+| HDMI 1 → HDMI 4 | 6 → 6 | 3 → 0 | HDMI 1 data, HDMI 4 clock |
+| HDMI 4 → HDMI 1 | 0 → 0 | 0 → 3 | HDMI 4 data, HDMI 1 clock |
+
+At `0x6815e0 → 0x681278`, revision 0x24af took `0x681530 → 0x681524`
+and 0x24b0 took `0x68157c → 0x681430`. Both wrote the clock word at
+mux +0x0c. CVI0, CVI1 and CVI3 followed MAIN. CVI2 stayed unchanged.
+See [LG O20](#what-does-lgs-public-o20-archive-show)
+`chip/o20/sys/o20a0/cvi_syn_o20a0_reg.h:83–98` (`f6b36345275b`).
+
+In all eight comparisons the first four posts had matching selections.
+All nine final posts per case had mismatched selections. The timing
+supplied to the firmware guest allowed those posts. These were separate
+replays joined at settled selections, excluding the idle interval.
+No measured clocks, physical lock, pixels or TV test.
+
+### Can a GPS lock hold an IPP1 frame?
+
+**No in the two-writer simulation.** In kernel `10adace3603b`,
+`start_streaming` calls `gps_if_control` at `0x67320c`. It fills
+the shared address at `0x6770ec` and passes control to
+`DE_IO_SetGPSControl` at `0x67720c`. The latter sends 0x58 bytes
+as command 0x6d at `0x64b450–0x64b490`. [LG O20](#what-does-lgs-public-o20-archive-show)
+`include/de_kapi.h:3143–3162` names the GPS and decoder IDs separately.
+We modeled the packet with GPS instance 0 and decoder ID 0 or 3.
+
+- Image A `0xb9f6e → 0xb8008` cached 56 bytes per instance at
+  `0xb8082–0xb8091`. It prepared tag 0x21 at `0xb8154–0xb81f7`.
+- Kernel `gps_if_lock_buffer` at `0x677270–0x677330` wrote the index
+  and flags. Feeding those records to `PQE_CheckLockBuffer4GPS`
+  with the pending GPS row reached `0x7ad23–0x7ad91`. The three lock
+  bits in the GPS descriptor at `0x50364090` changed through
+  1, 3, 7, 6, 4 and 0 as we locked and unlocked each buffer.
+- In both HDMI orders and both decoder choices, with all three bits
+  set, IPP1 completed three rotations in nine modeled updates. Its
+  address pairs were distinct from the supplied GPS destinations.
+
+The lock check ran directly with a simulated shared block, coherent
+memory, logging and mutexes. No GPS capture task, actual lock lifetime,
+physical frames or TV access.
+
+### Where does the GPS manager get its frame addresses?
+
+**A separate input record in all twelve cases.** On C1 image A
+`87f5f0cf1733`, `PQE_TASK_Ipp4GpsManager` took the [GPS command](#can-a-gps-lock-hold-an-ipp1-frame)
+row through `0x7b148 → 0x7b257 → 0x16040 → 0x160d2 → 0xa6dec`.
+The input helper checks for source tags in the 0x20 group at
+`0xa6e19–0xa6e25`. Direct controls with the active HDMI rows
+(0x10 and 0x12) both returned −1 there.
+
+GPS tag 0x21 with +0x10 bit 3 set chose index 3 at `0xa649d–0xa64a6`.
+The table at `0x3ffe1fbc` pointed to `0xc90262c0`. The input routine
+read the record base and update word at +0x20/+0x24
+(`0xa6f58–0xa6f5d`). With no base, the sampled address pair stayed
+zero. With either synthetic record, `0xa7008–0xa701a` copied 64 bytes.
+The pair at `0x5035c638 + 0x20/+0x24` matched the supplied markers,
+distinct from every sampled IPP1 pair. Both HDMI orders and decoder
+IDs 0 and 3 agreed. See the [LG O20](#what-does-lgs-public-o20-archive-show)
+decoder record in `include/de_kapi.h:3128–3139`.
+
+We stopped on return from the first input check. It returned 0x106
+in all twelve cases, including those without a base. These markers
+identified a data dependency. They supplied no valid decoded video.
+Which producer supplies that record, delivery of a finished GPS
+buffer and physical operation remain unverified. No TV access.
+
+### Do normal GPS starts change the input record source?
+
+**No across all eight selections and both HDMI orders.** The
+[previous input controls](#where-does-the-gps-manager-get-its-frame-addresses)
+held GPS instance 0 fixed. In C1 kernel `10adace3603b` the input
+method at `0x6758b0 → 0x675964` writes **the same index** to the
+GPS instance and decoder ID. We ran that method and `start_streaming`
+through `0x67320c → 0x677078 → 0x64b490` for indices 0 through 7.
+All eight intercepted 0x6d packets carried the matched IDs.
+
+O20 initialization at `0x67f434–0x67f440` and `0x67f6a4–0x67f718`
+mapped four 64-byte banks from `0xc9026200` to `0xc90262c0`
+into `gDE_VDEC_O20` at `0x2161cf0`. The fourth bank contains
+the base and index read by IPP4. With the kernel packets, all 16
+manager runs copied the markers from the same supplied ring.
+The results differed from the three sampled IPP1 address pairs.
+
+The guest supplied file and queue objects, input count, output memory,
+1080p dimensions, kernel services and one synthetic input record.
+No working decoder, completed capture or physical alias was assumed.
+
+### Does the decoder publish a matching GPS ring?
+
+**Yes in the saved decoder code.** The [C1 decoder file](../device-tests/c1-journal.md#decoder-file-for-the-gps-trace)
+(`25564df13b36`) contains a matching producer. All addresses below
+for the decoder functions are file offsets. The runtime image and
+physical connection to the display processor remain unverified.
+
+- `DE_IPC_HAL_Init` at `0x4c8668–0x4c86bd` initialized six banks
+  starting at `0xf0001c00` with stride 64. The 4096-byte allocation
+  at `0x4c86c0–0x4c86e1` feeds the table at `0x5055b030`.
+  Code at `0x4c8750–0x4c876b` installed 64 pointers and index 63.
+- For channel 3, `DE_IPC_HAL_SetNewFrame` at `0x4c895c–0x4c89ab`
+  incremented the index modulo 64 and wrote the base and index to
+  `0xf0001ce0/0xf0001ce4`. Across 65 supplied frames the slots went
+  from 0 to 63 and back to 0. The entry received the instance in
+  bits 18–22 at `0x4c8abc–0x4c8ae9` and the caller's first two
+  words at +0x20/+0x24 via `0x4c89f0–0x4c8a06` and
+  `0x4c8b54–0x4c8b7f`. Channels 0, 1, 2, 4 and 5 wrote their pair
+  directly and left the ring index at 63.
+- For instances 0, 3 and 7 in both HDMI orders, we explicitly copied
+  the two producer words to [the display guest](#do-normal-gps-starts-change-the-input-record-source)
+  at `0xc90262e0/0xc90262e4` and the first 64-byte record to shared
+  memory. The GPS input check read back the instance and both caller
+  words in all six cases. No pair matched the secondary HDMI writer.
+
+[LG O20](#what-does-lgs-public-o20-archive-show)
+`core/vdec/hal/o20/vdec_base.h:37–45,88–91` (`69a900860531`) and
+`chip/o20/os/linux_platform.h:51` (`b481bc1d4f16`) describe the
+two address spaces. The copy models their correspondence. It cannot
+establish hardware aliasing. Allocation, translation, enabled IPC
+and caller records were supplied. Execution stopped after the address
+writes and first GPS input check. No picture trial.
+
+### Which caller supplies the decoder ring pair?
+
+**The decoder display queue supplies both words.** In
+[`vdec.bin`](../device-tests/c1-journal.md#decoder-file-for-the-gps-trace)
+`_vdisp_setnewframe` at `0x4be341–0x4be34d` passed the context's
+instance and supplied frame to `DE_IF_SetNewFrame`. The latter
+resolved the handler at `0x4c6f8f → 0x4c5dfc`, took the output
+channel from its first byte, and stored the instance at +0xa4
+of the outgoing record at `0x4c703e`.
+
+After the 208-byte copy at `0x4c72d5`, the slot rotation reached
+`0x4c7345 → 0x4c5d34`. The first two frame words went into the
+channel record at `0x4c5d4a–0x4c5d54` and from there to the
+[display writer](#does-the-decoder-publish-a-matching-gps-ring)
+at `0x4c735a`. [LG O20](#what-does-lgs-public-o20-archive-show)
+`core/vdec/vds/disp_q.h:49–52` (`0af66430be80`) identifies luma
+and chroma. See also `core/vdec/vds/vdisp_drv.h:118–119`
+(`e425731759ba`).
+
+In all 36 combinations of three instances, six output channels and
+two frame markers, the selected channel received the original pair.
+Only channel 3 used the ring. The guest supplied the display state,
+handler, empty slots, channel, frame, allocation and copy primitive.
+Execution stopped after both address writes. No source acquisition
+or hardware access.
+
+### Can write_picture acquire an HDMI frame?
+
+**No acquisition in the traced path.** The decoder has separate
+calls to `VDISP_SendNewFrame` from `display_picture` at
+`0x4abc7d/0x4abc9a` and `write_picture` at `0x4b2406`.
+The latter takes an existing picture. [LG O20](#what-does-lgs-public-o20-archive-show)
+`core/vdec/include/vo_kapi.h:50,85–136` (`d5d1e2c89a1f`)
+describes the request. In [the saved decoder](../device-tests/c1-journal.md#decoder-file-for-the-gps-trace),
+the dispatch at `0x4b2b81–0x4b2b87` leads to `0x4b35a1 → 0x4b2000`.
+
+In all twelve tests, varying the two supplied markers independently
+changed just the corresponding word in the pair passed to the display
+queue. The copy was at `0x4b2089–0x4b2093`. The guest supplied an
+initialized context, no extra data, an available queue, locking and
+zero fill. It stopped before submission. This cannot give a client
+ownership of [a rotating IPP1 frame](#does-ipp1-completion-give-a-client-one-frame).
+Close GPS as a source of HDMI frames. No buffer import or TV command.
+
+### Does the decoder report read completion for channel 3?
+
+**No through this callback.** [The C1 decoder](../device-tests/c1-journal.md#decoder-file-for-the-gps-trace)
+registers `DE_IF_NotiVdoReadDone` at `0x4c6140–0x4c6149` through
+`0x4c8634–0x4c8641`. Its interrupt handler at `0x4c8598` tests
+six status bits, acknowledges each at `0x4c85cb`, then explicitly
+skips channel 3 at `0x4c85d4`. Across all 64 masks the dispatcher
+cleared every supplied bit. With only bit 3 set, it returned 1
+with **no callback**.
+
+The callback scanned the instance table at `0x4c5ec2–0x4c5efa`
+and set +0x570 on the first handler with the matching channel at
+`0x4c5f88–0x4c5f8d`. A duplicate channel 1 handler was untouched.
+In 18 separate tests with the threshold set to 1, the five direct
+channels reached the pair write only after their matching event.
+Channel 3 always proceeded through `0x4c7310–0x4c7331`, including
+when no event was supplied.
+
+These tests modeled interrupt status, clear behavior, channel
+assignments and buffer slots. The flag carries no physical read
+count or last address. It supplies no lifetime guarantee for HDMI.
+
+### Does either HDMI row send the decoder read event?
+
+**No.** Image A `87f5f0cf1733` labels the event
+`VDEC-CH%d ACK` at `0xa655d`. The sender at `0xa64e4` checks the
+enabled row and requires a tag in the 0x20 group at
+`0xa64f7–0xa6502`. Both HDMI orders with active MAIN and IPP1
+had tags 0x10 and 0x12. All four direct checks returned at this
+comparison without writing the event.
+
+With decoder tags 0x20 and 0x21 substituted only in guest copies,
+the same function used `0xa644c` to choose channels 0 and 1 and
+wrote masks 1 and 2 at `0xa6523` to `0xc90263e0`. The actual
+GPS setup row from the [kernel replay](#do-normal-gps-starts-change-the-input-record-source)
+gave mask 8. Passing each mask to the [decoder dispatcher](#does-the-decoder-report-read-completion-for-channel-3)
+flagged the two direct channels and skipped GPS. See
+[LG O20](#what-does-lgs-public-o20-archive-show)
+`chip/o20/de/de_ipc_reg_o20a0.h:707–731` (`2238c8e93bc3`).
+
+The tests called the sender directly and modeled delivery of the
+mask. No interrupt source was sampled on hardware. This channel
+notification cannot confirm IPP1 ownership or GSC1 shutdown.
+
+### Does the LNE scheduler take an IPP1 frame?
+
+**The tested scheduler takes a job with its own input address.** In
+C1 03.53.45 kernel `10adace3603b`, `_lne_pqe_ipc_run` saves the job at
+`0xaf9a90`. The fragment at `0xaf9e4c–0xaf9e8c` copies the low words at
++0x20, +0x38 and +0x50 into a 16-byte slot. Display image A
+`87f5f0cf1733` initializes four slots at `0xd4d40`. Its scheduler
+checks the addresses at `0xd4e80–0xd4ee0` and writes weights, input
+and output at `0xd4f30/3a/44`. The log strings at `0xd4f67/73`
+identify the three fields.
+
+All 16 offline cases (two jack orders × four slots × two input
+addresses) followed the supplied job. Changing only its input moved
+only the input register. The three rotating IPP1 pairs stayed distinct.
+The model provided a 2 MiB pool and ready state, stubbed the init log,
+copied the kernel slot into the display guest and stopped at the output
+address store. No MCU1 execution, physical shared memory, transferred
+pixels or completed job was verified.
+
+### Who fills the LNE input buffer?
+
+**The client writes the input bytes. Close LNE as an HDMI acquisition
+route.** C1 03.53.45 kernel `10adace3603b` queues an allocated input at
+`0xaf8f14/78–90` and copies from the writer at `0xaf8fa0–0xaf8ff0`.
+`_lne_have_input` compares the filled count with the requested size at
+`0xaf7710–1c`. The worker takes the head at `0xaf8b0c` and moves the
+input descriptor into the job at `0xaf8c28–48`, then passes that job at
+`0xaf8c7c–84`.
+
+In four offline cases (two allocations × two byte patterns), readiness
+was false with an empty queue and after 32 of 64 bytes, true after
+the second write and false after removal. Both the [IPC slot](#does-the-lne-scheduler-take-an-ipp1-frame)
+and direct programming at `0xaf9580–98` used that same input allocation.
+Changing the bytes alone kept the address fixed. These were isolated
+kernel fragments with modeled allocations, locks and copy helper.
+Neither backend supplied a frame of its own.
+
+### Can the CVI or sub-scaler freeze hold IPP1?
+
+**Neither request reached a freeze handler in the modeled firmware.**
+C1 03.53.45 kernel `10adace3603b` sends 0x40 with four bytes at
+`0x645b84–90` and 0x44 with eight at `0x6447dc–e8`. Image A
+`87f5f0cf1733` takes `0xb9c3a → 0xba062` for both. The optional
+diagnostic at `0xba070` says “Invalid DE IPC”. With the fixture’s
+logging flags both return zero at `0xba088–8c`.
+
+In both jack orders, the sub-scaler request and three CVI selections
+matched the no-command control through six further updates. MAIN
+used four pairs and IPP1 reused all three. The [window freeze](#can-freeze-protect-the-rotating-buffers)
+control reached `0xb634e` and changed the pending row in both orders.
+We stopped that control at dispatch. No physical freeze or safe
+release was tested.
+
+### Can the picture enhancement reader isolate CVI2?
+
+**No independent source in the sampled output.** In C1 03.53.45
+kernel `10adace3603b`, `PE_INF_O20_GetPixelRead` at `0x87f290` takes
+a different path from the [CVI getter](#can-the-cvi-pixel-getter-observe-hdmi-1-passively).
+With separate synthetic banks for CVI A–D, VCP DISP and LED RP,
+indices 0 through 19 all sampled the latter two banks at
+`0x87f2e8–0x87f384`. The branch table at `0x87f41c–30` selected
+15 named WCP and LED fields including coordinates, marker settings
+and component values. Nonzero selectors 1–3 skipped those reads at
+`0x87f2c0`. The guest intercepted formatting and copying.
+
+This output supplies no per-jack frame or indication of IPP1 ownership.
+Selecting a new sample position involves writes in the separate setter
+(`0x87efd4`, `0x87f018`). Keep it out of passive testing.
+
+### How does the writer find the secondary pool?
+
+**It calculates the address from the window number.** In C1
+03.53.45 image A `87f5f0cf1733`, searching for a literal address alone
+would miss both observed paths. The two calculations at
+`0x953d–0x9552` and `0x9671–0x9688` use
+`0x3ffeedb0 + 0x3548 + 620 × window`. Window 1 yields `0x3fff2564`.
+In both jack orders, seven of eight modeled starts passed that pointer
+to both writer calls at `0x9590/0x95aa` and to `0x1c32c` at `0x9690`.
+None took the literal loads at `0x9508/0x963b`.
+
+The bytewise search also found the [encoder branch](#can-the-encoder-use-cvi2-without-a-sub0-display)
+at `0x9fac → 0x9fbe` and a field lookup at `0xa7d4c → 0xa7d58`.
+In six isolated controls `0x8de3c` used the slot number to fetch
+the low two bits at descriptor +0x4c + 40 × slot. The caller labels
+this value `fieldId` at `0xa7d9e`. Neither branch ran here.
+
+A separate calculation at `0x793fc–0x79415` can pass the same
+descriptor to a callback after the IPP1 wait. None of the sampled
+starts reached that call. Literal matches can include misaligned
+bytes and the search does not cover every computed address.
+
+### Does the IPP1 wait callback mark a finished frame?
+
+**No. The store is on the missed-wait path.** On C1 03.53.45 image A
+`87f5f0cf1733`, the [post-wait call](#how-does-the-writer-find-the-secondary-pool)
+at `0x7941a` targets `0x400190b4` (file offset `0x1c2a0`).
+It selects bits 7–10 of the descriptor and sets the selected slot’s
+top three status bits to 2 at `0x1c2cb`. This is one of the
+[status patterns already shown to permit reuse](#does-ipp1-completion-give-a-client-one-frame).
+
+The 16 isolated waits used both jack orders, sampled counter 64,
+previous miss counts 9 and 10, a cleared slot status, and two
+values each for PIC_END and the guard at `0x3ffe2da4`. PIC_END set
+returned success and reset the miss count at `0x79324–32` without
+this call. With PIC_END clear, the count incremented at `0x79374–76`.
+Only the tenth miss with a synthetic zero guard reached the store
+and returned success. The eleventh miss and the observed guard 13
+each prevented it at `0x793e6–f9`. This covers firmware state only.
+
+### Does the IPP1 slot history prove a frame finished?
+
+**No. After startup the history advances before either new address
+is programmed.** In both jack orders on C1 03.53.45 image A
+`87f5f0cf1733`, initialization wrote the first pair before inserting
+slot 0. On each of the next six updates, `0x1c300–22` shifted the
+history and wrote the selected index at descriptor +0x244.
+`0x1c68b` advanced the count. Only then did `0x11ea3/0x11f83`
+program the matching luma and chroma addresses.
+
+The eighth write selected slot 1 and shifted slot 0 into second
+place in all six controls. This happened with PIC_END set, with
+PIC_END clear and counter zero, and with PIC_END clear and the
+[synthetic missed-wait branch](#does-the-ipp1-wait-callback-mark-a-finished-frame)
+taken. Neither position distinguishes a confirmed end from these
+other outcomes. This was CPU instruction order with supplied status,
+without a physical transfer.
+
+**Separate lead.** The same registers have readbacks. The branches
+at `0x8dc24 → 0x8dc08` and `0x8dd8e → 0x8dd48` read
+`0xc901710c/0xc901740c`. Their callers and synchronization remain
+unknown. Reading back a programmed address alone cannot establish
+completion or prevent reuse.
+
+### Do the IPP1 address getters have another direct caller?
+
+**Only the [known MIF report](#does-ipp4-give-the-app-another-frame-path)
+survived the direct-call check.** In C1 03.53.45 image A
+`87f5f0cf1733`, `0xad5e7/0xad5ee` call `0x8dbe4/0x8dd24`.
+The other apparent CALL8 to the first getter at `0x2e4fd` is part
+of a `logo_den_v` format string. We found no aligned absolute entry
+pointers in that image. Computed calls remain outside the check.
+No additional frame or hold interface surfaced. We did not repeat
+the MIF samples.
+
+**Address cache.** A separate path saves the two addresses
+programmed at `0x11e08–1a` into indexed tables at
+`0x5035bc48/0x5035bc40` via `0x11e1e–3a → 0x11f80`.
+The helper called at `0x7d1f0 → 0x8de58` can write nonzero cached
+pairs back to `0xc900ae6c/0xc900ae8c` at `0x8df7a/86` and
+`0x8dfc7/d1`. The [layout switch check](#can-a-previous-layout-keep-feeding-gsc1)
+below identifies these as SRE writer addresses. GSC1 has separate
+reader registers.
+
+### Can a previous layout keep feeding GSC1?
+
+**Yes after a direct switch in the model. The cache belongs to
+a writer.** In C1 03.53.45 image A `87f5f0cf1733`, distinct markers
+in a separate guest isolated two different MIF entries. Across IDs
+0–51 the name table at `0x5035837c` and getters at `0x8dbe4/0x8dd24`
+identified the following pairs.
+
+| MIF entry | Luma / chroma | Getter branches |
+| --- | --- | --- |
+| 18, `MIF_W_M0_SRE` | `0xc900ae6c/0xc900ae8c` | `0x8dc1e/0x8dd5e` |
+| 20, `MIF_R_M0_OSC1` | `0xc9007c4c/0xc9007e4c` | `0x8dc90/0x8ddac` |
+
+Both jack orders started in picture-by-picture. We ran the ND0 task
+at `0x7d5c0` using posts from `0x7d8d/0x9859` with modeled event
+delivery and successful waits. At the change to submode 7, either
+both posts had been serviced or one pair remained pending. Each
+case then received six updates. No direct cache call was supplied.
+
+- With only `0x0c [4]` and `0x5a [7]`, slot 3 survived. All six
+  display passes still reached `0xaa90` and programmed GSC1, even
+  though IPP1 now rotated three pairs without new ND0 posts.
+  A delayed secondary post consumed slot 1, restored the cached SRE
+  pair twice at `0x8df7a/86` and `0x8dfc7/d1`, then programmed a new
+  pair and forwarded the row at `0x7d071`. GSC1 followed that new pair.
+- The full secondary disconnect before the new setup cleared both
+  slots and the old allocation. The delayed secondary task took the
+  empty-slot exit at `0x7d0cf`. No new GSC1 address stores occurred
+  in six passes. **The previous GSC1 addresses remained programmed.**
+
+These eight schedules test order only. The fixture supplies timing,
+waits and task service. The [corrected clock replay](#does-main-skip-every-other-input-pulse)
+is the reference for cadence. No physical stop, reactivation or
+permission to change layouts on the TV was established.
+
+### Does a clean writer join disturb MAIN?
+
+**MAIN matched the control in simulation.** Starting with one 1080p60
+HDMI input on C1 03.53.45 image A `87f5f0cf1733`, we waited for
+the modeled MAIN dark bit and mute reasons to clear. We then forked
+the [corrected clock model](#does-main-skip-every-other-input-pulse) at
+416.667 ms. The control kept only MAIN configured. The other branch
+added the [submode 7 writer](#can-three-or-four-windows-supply-frames-without-sub0),
+disconnected it, added it again and disconnected it again.
+Both branches received the same two synthetic input clocks and
+120 Hz display events in each jack order.
+
+- All 50 display samples per order agreed on the MAIN writer pair,
+  reader pair, dark bit and mute reasons. MAIN cycled through four
+  pairs. Its logged luma writes and display selections matched the
+  control including their simulated timestamps.
+- IPP1 made eight luma stores during the first nine periods and six
+  during the next six enabled periods, rotating three pairs each time.
+  Slot 3 and the sampled GSC1 addresses stayed zero. We saw no ND0
+  posts or GSC1 luma stores.
+- The two five-period gaps after disconnect had no IPP1 stores.
+  The pool base cleared while the last writer addresses remained
+  programmed. The second join reused the original pool base.
+
+This check began with an empty secondary display history. The
+[previous layout](#can-a-previous-layout-keep-feeding-gsc1) matters.
+No pixel motion, device bandwidth, safe buffer reuse or app-level
+acquisition was demonstrated.
+
+### Who requests the quad and triple layouts on the C1?
+
+**No production caller was identified in the saved sample.** We
+checked 41 distinct ARM32 ELF inputs, including local test artifacts.
+Only the C1 03.53.45 HAL `7dfc0463b0f1` and adapter `bc5d0041ac15`
+contained the exact quad-mode names. The manifest and the nine
+specific function names checked are in the [private replay](../build.md#c1-dual-processing-replays).
+
+In the HAL, the direct Thumb call at `0xabb26` belongs to
+`HAL_VSC_VIDEO_DEBUG_Test`. It reads decimal input at `0xabb1e` and
+prints the result at `0xabb32`. The two calls inside
+`HAL_VSC_SetQuadWinMode` at `0xaa160/78` select the multi-window and
+submode operations. In the adapter, `0x17606e` calls the multi-window
+setter. The other callers of that setter included
+`KADP_VP_SetOperation` at `0x175a3a/90/ce`. The HAL uses that path
+for UD output, while Twin Zoom requests submode 4 or 3 at
+`0xaa774–78`. Neither establishes a caller for the combined
+layout request. The legacy backend `7d6ed117b10a` entry
+`VIDEO_CFG_SetVideoDisplayMultiWindowMode` returns zero immediately
+at `0x4d8a34–36`.
+
+The direct scan resolved 2,027 HAL and 3,486 adapter PLT entries.
+Other binaries, indirect calls and direct kernel clients remain
+outside the check. No debug menu or TV interface was invoked.
+
+### Does quad mode success confirm the whole request?
+
+**No.** In an offline ARM replay, C1 03.53.45 HAL `7dfc0463b0f1`
+called the adapter `bc5d0041ac15` twice at `0xaa160/0xaa178`.
+The first path requests multi-window operation and updates picture
+information. The second selects the submode. The first call’s result
+is forced to zero at `0x17609c` even if an earlier operation failed.
+
+| HAL argument | Multi-window request at `0xd10be` | Picture field at `0x1711e4 → 0x171226` | Submode at `0xd3a6c` |
+| --- | --- | --- | --- |
+| 1 | 4 | 4 | 7 |
+| 2 | 4 | 4 | 8 |
+| 0 | 0 | 0 | 0 |
+
+All three commands still reached submode selection after a failed
+multi-window request or picture update. The HAL returned zero in
+those six cases and three success controls. A failed submode call
+returned −1 in all three remaining cases. We supplied an open
+descriptor and a different initial picture value, modeled locks and
+logging, and intercepted the picture and kernel calls. No delivery to
+firmware or TV operation was assumed.
+
+### Which layout command stops IPP1 updates?
+
+**Clearing the multi-window setting alone left IPP1 running.** In the
+[clean join](#does-a-clean-writer-join-disturb-main) on C1 03.53.45
+image A `87f5f0cf1733`, submode 7, five simulated input periods after
+`0x0c [0]` produced the same five IPP1 luma stores as no command.
+The three pairs continued rotating in both jack orders.
+
+Clearing the submode with `0x5a [0]`, sending both settings in
+[HAL order](#does-quad-mode-success-confirm-the-whole-request),
+or resetting only the secondary source with `0x52 [1,0,1,0,0]`
+each removed the allocation and left the last addresses programmed.
+None of those six cases posted another IPP1 start. All ten cases
+matched the running control for MAIN luma stores, displayed pairs
+and sampled mute state. These were isolated message deliveries.
+The absence of a task wake cannot certify hardware retirement.
+
+### Does closing the display engine file clear the writer?
+
+**No layout reset in the file release callback.** On C1 03.53.45
+kernel `10adace3603b`, `g_de_fops` at `0x187d1a8` points to
+`DE_Open` and `DE_Close` at offsets +0x58 and +0x68.
+`DE_Close` at `0x634af8` decremented the open count and called
+`DE_IO_ReleaseVTM` at `0x634b24`. The latter compared the task ID
+with the list at `0x187e660` and logged a match at `0x6467dc`.
+
+All eight offline cases returned zero. With either one or two
+opens and an empty, unrelated, matching or mixed VTM list, the
+counter decrement was the only non-stack store. No submode, source
+reset or other display message was sent. The guest supplied the
+inode, list, task ID helper and logger. This isolates the display
+engine descriptor. Other device releases and process-wide cleanup
+remain separate. Do not rely on this close for a safe writer stop.
+
+### Does the multi-window source selector route a second HDMI jack?
+
+**No routing in the traced command.** The [LG O20 archive](#what-does-lgs-public-o20-archive-show)
+does name `LX_DE_MULTI_IN_HDMI_HDMI` and `LX_DE_MULTI_IN_HDMIA_HDMIB`
+in `include/de_kapi.h:1312,1325`. Across 2,949 archived driver source
+and header files, we found the two names and `LX_DE_MULTI_SRC_T`
+only in that enum declaration. The O20 selector instead takes
+`LX_DE_MULTI_WIN_SRC_T` (`chip/o20/de/de_reg_o20.h:169`). Its two
+fields are window and input class, with 3 meaning HDMI
+(`include/de_kapi.h:1286–92,1333–37`). Neither specifies a jack.
+
+C1 03.53.45 kernel `10adace3603b` sent both words in message 0x46
+at `0x645cf4–0x645d08`, matching `core/de/mcu/de_ipc_def.h:183`.
+We modeled successful transport and the O20 table entry at
+`0x109eae8`. For windows 0–3 and input classes 0 and 3, the O20
+callback at `0x682ab0–b8` simply returned zero. Delivering those
+eight packets separately in both jack orders took image A’s
+[invalid-command branch](#can-the-cvi-or-sub-scaler-freeze-hold-ipp1)
+without changing any monitored state. No device operation.
+
+### Can the kernel quad or VSC wrapper start the independent writer?
+
+**Neither wrapper issued submode 7 or 8.** C1 03.53.45 kernel
+`10adace3603b` at `0x662be0 → 0x6584d8 → 0x654980` stored the
+requested quad mode but sent only multi-window control
+`0x40046152` at `0x65b9a4`. Inputs 1, 2 and 0 sent 4, 4 and 0.
+This omits the second part of the [userspace request](#does-quad-mode-success-confirm-the-whole-request).
+
+Separately, `vsc_set_sub_mode` at `0x66a618` checked the numeric
+fields at `0x66a668–88`. With window 1 and a neutral initial state,
+all 63 combinations of 0–6, 0–2 and 0–2 together yielded only
+0, 1, 2, 5 and 6 on submode control `0x40046134`. The branch at
+`0x66a8a8–0x66a90c` distinguishes the mirror choices. This was
+numeric branch coverage, not a list of supported user requests.
+The guest intercepted resource, picture and logging calls and
+supplied successful replies. No HDMI activation.
+
+### Does IPP1 close check picture end before clearing the pool?
+
+**Neither tested close checked the end status.** We followed
+submode off and source reset separately from the active three-window
+writer (submode 8) in C1 03.53.45 image A `87f5f0cf1733`.
+Both jack orders used counter 64, with PIC_END and the IPP1 end
+interrupt status either both set or both clear. Within each command
+the instruction and monitored register traces were identical.
+None read `0xc90141f4`, `0xc9014654` or `0xc9014110`.
+
+The close path masked new task starts at `0x89515`, changed
+`0xc9014100` at `0xf290/0xf2e1`, then wrote bit 4 at `0x130bb`.
+It recorded a time at `0x130c3`, using the simulated clock for
+`0x21a04`. After the two register updates at `0xd116/0xd14a`
+the pool base cleared at `0xba0e9` while the programmed IPP1 pair
+remained. This covers eight firmware runs with modeled locks.
+No hardware transaction completion follows from these stores.
+
+### Can a late IPP1 end event identify a retired frame?
+
+**The same untagged bit was posted in all three states.** In
+C1 03.53.45 image A `87f5f0cf1733`, the optional log at
+`0x204b0–0x204da` computes a time difference using `0x50362234`
+and formats “IPP1 END”. With the fixture’s normal logging flags,
+`0x20472` jumped directly to the post at `0x204dd–e2`. No address,
+slot, session or timestamp accompanied bit 0x20.
+
+We supplied the status through the aggregate interrupt handler
+after disconnect, after the next configuration before allocation,
+and after the writer resumed. In both jack orders the first two
+states had zero pool base. All three posted 0x20. At the next
+input start `0x792c2` cleared it before `0x792d2` waited. With
+PIC_END supplied and no extra end interrupt, the task trace and
+selected pair matched the corresponding no-event control in all
+six comparisons. These 12 simulated cases establish how the code
+handles a supplied event. They cannot establish whether a physical
+late event occurs or whether writes have drained.
+
+### Does the adapter send a picture update in quad mode?
+
+**The saved adapter default sent no extra driver request.** On C1
+03.53.45, [the HAL and adapter](#does-quad-mode-success-confirm-the-whole-request)
+ran with the real picture getter, setter and change checks. The saved
+V4L2 flag at `0x45cf34` was 1. For a changed layout,
+`0x171226 → 0xef9f8 → 0xefa12–20` returned success before modifying
+the cached pictures or calling the picture driver. The six default cases
+sent only the two display requests used by the clean join. This step
+supplies no extra MAIN or secondary reader command in that model.
+
+In six controls with V4L2 disabled and an open picture descriptor,
+the three changed layouts reached `0xefc36` with packet `0xc01`.
+Only the mask (8) and layout changed in the 104-byte window 0 record.
+The secondary mode remained zero. The other three skipped the setter.
+See [LG O20](#what-does-lgs-public-o20-archive-show)
+`include/pe_kapi.h:399–408,465,654,5282–5317`. Of the same 41
+[saved binaries](#does-quad-mode-success-confirm-the-whole-request),
+only the adapter named the V4L2 setter. The two direct references
+at `0x121570/96` were debug controls. Runtime flag changes and the
+effect of a legacy packet inside the kernel remain unknown.
+
+### Can the layout getters confirm shutdown?
+
+**Both returned zero after a failed submode stop.** On C1 03.53.45
+kernel `10adace3603b`, 60 sequences covered user and kernel copies,
+kernel setters, previous operation bit 8 clear or set, submodes 7 and 8,
+and a failure at each of the four sends or none. Successful dispatch
+through `resource_mgr_ioctl` sent exactly `0x0c [4]`, `0x5a [7 or 8]`,
+`0x0c [0]`, `0x5a [0]`. No separate picture message appeared.
+
+- `DE_REG_O20_SetMultiWin` wrote `g_QuadWin_O20` at `0x6840ec` only
+  after send success. A rejected first stop left it set. The kernel
+  wrapper stored the request at `0x65b974` **before** sending. Its
+  getter queried source status at `0x65ba20 → 0x683370` but returned
+  the wrapper's saved word at `0x65ba68–6c`. With direct requests it
+  returned the initial zero even during successful setup.
+- The submode getter read `g_win+0x24c` at `0x63e240`. In all three
+  paths the resource manager recorded the requested submode before
+  the send at `0x64a1ac`. On failure the call returned
+  an error and the getter returned the **requested** value.
+
+These are isolated kernel results with O20 callbacks, modeled records,
+copies, logging, allocation, time and message returns. No getter here
+acknowledges physical retirement.
+
+### Can a later PiP request display the previous writer?
+
+**It can program GSC1 with the old source still selected.** In
+C1 03.53.45 image A `87f5f0cf1733`, we delivered successful messages
+from the [kernel sequences](#can-the-layout-getters-confirm-shutdown)
+after a clean submode 7 join. We treated a failed send as undelivered.
+The final two getters read zero for all three shutdown sequences.
+
+| Stop delivery | IPP1 luma stores in five input periods | Later PiP setup without a new source |
+| --- | --- | --- |
+| Both delivered | 0 | No reader post |
+| First missed, submode cleared | 0 | No reader post |
+| Last missed, only multi-window cleared | 5 | Slot 3 populated and GSC1 cycled three pairs |
+
+The last case kept writing through two more periods. Sending a separate
+source reset during that interval stopped new stores and prevented the
+later reader post. All 12 branches in both HDMI orders matched the
+control's MAIN address updates and display samples.
+
+We deliberately allowed nine input periods after the two [PiP setup
+commands](#does-releasing-the-secondary-scaler-restore-hdmi-1),
+withholding the next source request. This demonstrates retained routing
+under a delay. Actual service timing, visible pixels and buffer retirement
+are unknown. Source reset alone cannot authorize an active trial.
+
+### Can a previous address reach GSC1 after source selection?
+
+**Yes under one tested schedule.** In C1 03.53.45 image A
+`87f5f0cf1733` we resumed the [missed final stop](#can-a-later-pip-request-display-the-previous-writer)
+in both HDMI orders. We sent the two PiP mode commands, then a different
+modeled port index 2 to distinguish the new selection. The new selector
+at `0xc9000400` changed to code 4 immediately. The current row at
+`0x3fffcd30+0x64` retained its former code until the next input update.
+
+- With zero, one or two old input periods before selection, IPP1
+  programmed three luma addresses at `0xc901710c` before the first
+  GSC1 luma store at `0xc9007c4c`.
+- After three old periods, GSC1 programmed an old pool address **before**
+  the first new IPP1 store. A source reset before PiP in the same
+  schedule restored the three preceding writer stores.
+
+All ten branches reused the old address set and kept the MAIN selector.
+These are register writes with a particular 60 Hz input and 120 Hz
+display phase. They do not identify frame content, completed transfers
+or a safe delay. Close layout readback and fixed delays as cleanup tests.
+
+### Does startup select distinct interrupt pulse sources?
+
+**Yes for the two indices in image A.** The earlier [interrupt
+replay](#does-the-firmware-enable-both-input-interrupts) supplied status
+bits with a partially initialized guest. C1 03.53.45 image A
+`87f5f0cf1733` has a startup call at `0x117d1a → 0xbd1fc` and
+`0xbd3bd → 0xac318` before the sync call at `0xbd3cf`. Running the
+initializer separately with four option patterns wrote `0x76543210`
+at `0xc901400c` via `0xac43a`. That sets pulse indices 0 and 1 with
+both group bits clear. The store at `0xac447` sets a different word,
+`0xc901410c`, to `0x11110000`.
+
+[LG O20](#what-does-lgs-public-o20-archive-show)
+`chip/o20/de/de_ctr_reg_o20a0.h:2133–39,2158–59,2252–54,2293–95,4166–74`
+names the relative IMX fields. Lines 3826–29 explain the same bit layout
+in the HDR block. Interpreting the clear group bits as source pulses
+S0 and S1 on IMX is an inference across blocks.
+
+Adding the initializer between `0x892a0` and `0x89e8c` reproduced the
+[clean join](#does-a-clean-writer-join-disturb-main) records exactly
+in both HDMI orders. The pulse routing word stayed fixed. The sync
+source indices were 0 and 2 during each join. Shutdown restored the
+secondary mux's low byte to `0x43` and masked input 1. Both joins kept GSC1 empty.
+The model still supplies the interrupts. This narrows the routing gap
+without proving independent electrical signals or completed frames.
+
+### Can HDMI setup override the independent sync selections?
+
+**Neither modeled HDMI sequence set the overrides.** On C1 03.53.45
+image A `87f5f0cf1733`, the entry pointer at file +0x44 selects
+`0x73718`. We seeded both option words with ones and ran through the
+clear loop ending at `0x73780`. The table at file `0x4eaf4` includes
+`[0x3ffe3070,0x3ffff370)`. The loop cleared both words and preserved
+markers immediately outside that range.
+
+The two identified assignments belong to diagnostics. Table pointers
+`0x17a06c/74` identify the VDO debug handler. Its store at
+`0x6ab22–30 → 0x6ab50–56` updates bits 15–18 at `0x3fffe518+0x34`.
+The random sync handler at table pointer `0x1645dc` stores the low
+halfword at +0x48 via `0x5c8f2`. In 21 isolated controls after argument
+parsing, a nonzero four-bit field or bit 0 of the halfword sent both
+selectors to `0x43` via `0xe7a0–0xe7c2`. Otherwise the HDMI tags
+selected 0 and `0x20` (mask `0x73`).
+
+In separate [startup and join](#does-startup-select-distinct-interrupt-pulse-sources)
+guests we monitored stores from MAIN selection through two joins and
+stops per HDMI order. Neither touched the two fields. This covers the
+sampled paths and startup fragments. It cannot exclude intervening
+initialization or other callers on a running TV. No diagnostic command
+was sent.
+
+### Can the clean writer stay independent as the clocks drift?
+
+**MAIN matched its control for a full relative phase cycle.** In
+C1 03.53.45 image A `87f5f0cf1733`, HDMI 4 kept MAIN and HDMI 1
+joined in submode 7. We supplied 1080p with independent clocks,
+a 120 Hz display and the [corrected MAIN waits](#does-main-skip-every-other-input-pulse).
+Each 17-second interval included a full cycle of drift between
+60 Hz and 60000/1001 Hz. Timestamps were rounded to microseconds.
+
+| HDMI 4 / HDMI 1 | Supplied secondary pulses | IPP1 luma stores | Matching MAIN samples |
+| --- | ---: | ---: | ---: |
+| 60 / 59.94 | 1,019 | 1,018 | 2,040 |
+| 59.94 / 60 | 1,020 | 1,019 | 2,040 |
+
+Each secondary start after the first programmed the next of three
+addresses. Neither run programmed GSC1. Both kernel format messages
+used nominal 60 Hz with clock words 148500 and 148352 supplied in the
+receiver cache. The follow-up below uses the receiver loop's own
+quantization. These checks cover ordering in the guest. The pulses,
+CVI measurements and successful waits are modeled.
+
+### Does a small clock change refresh both format messages?
+
+**No replacement in either order.** On C1 kernel `10adace3603b`
+we supplied the [receiver loop](#what-tells-the-receiver-about-a-new-rate-at-the-same-clock)
+with two locked 1920 × 1080 inputs, totals 2200 × 1125 and unchanged
+AVI VIC 16. The PHY clock counts supplied at `0x74e6b4` were 14835
+and 14850. At scan 25 both window messages at `0x643988` reported
+600 in the upper half of word 22. Word 23 distinguished 148350
+from 148500.
+
+Swapping the clocks at scan 38 updated each receiver's +0x100 word.
+The stable counts stayed at 24 and +0x6c4 held the previous 59 or
+60. None of the ten sampled polls from scan 38 through 70 sent a
+replacement format. This isolates a locked clock change with fixed
+metadata. It does not model a cable loss or a new format negotiation.
+
+### Do the writers follow a clock change without a new format?
+
+**The interrupt estimates changed independently of the cached format.**
+Four C1 image A runs used the [receiver loop's format words](#does-a-small-clock-change-refresh-both-format-messages).
+After the 60th start of each port we swapped the input periods between
+60 Hz and 60000/1001 Hz. HDMI 4 stayed on MAIN and HDMI 1 used
+submode 7. We sent no further format command.
+
+At the first sample after both changes (1017.667 or 1033.367 ms),
+the interrupt estimates at row +0x18 had switched to within 0.01 Hz
+of the new rates. The CVI estimates at +0x0a switched between 60.00
+and 59.95 only when we changed the two synthetic counters. Holding
+the old counters produced identical timestamped MAIN and secondary
+luma stores and MAIN display samples. MAIN used four addresses and
+IPP1 three after the change. GSC1 received no new addresses. The
+model supplies the interrupts and cannot establish signal lock.
+
+### Which signal bits let HDMI 1 start writing?
+
+**All three signal detections were necessary in the 1080p guest.**
+[LG O20](#what-does-lgs-public-o20-archive-show)
+`chip/o20/pe/reg/pe_cvi_reg_o20a0.h:550–601,785–87` lists data enable,
+horizontal sync and vertical sync at +0xc8 bits 12–14. Bit 15 is
+`source_valid`. With HDMI 4 on MAIN we tested all 16 combinations
+on HDMI 1 in submode 7, twice. Only 7 and 15 in that nibble produced
+a pool, seven IPP1 luma stores and three different addresses. The other
+14 combinations per group produced none. All 32 cases reported 60 Hz
+in both CVI estimates. MAIN luma stores matched and GSC1 stayed empty.
+Image A checks bits 14, 13 and conditionally 12 at `0x151db–0x151f6`.
+
+The two groups entered CVI initialization with the separate detector
+enable (`sd_en`, +0xc0 bit 15) clear or set. The startup call
+`0xbd3de → 0x819f4` set bits 26–27 at `0x81bec–0x81c25`. The HDMI
+selector at `0xbc49–55` changed bit 23. Both preserved the supplied
+enable. We **supplied** status and interrupts even in the disabled
+control. This cannot tell us whether the TV initializes the detector
+or generates those status values.
+
+### Does the C1 driver enable CVI2 signal detection?
+
+**Unknown.** No direct enable appeared in the sampled C1 paths.
+In LG's O20 archive (`5a298d94dfe32b07`), the search for `sd_en`,
+the four control addresses and CVI size detector control names found
+only declarations in `chip/o20/de/de_cvi_reg_o20a0.h:410` and
+`chip/o20/pe/reg/pe_cvi_reg_o20a0.h:550,568`.
+
+The saved C1 kernel (`10adace3603b`) maps `0xc9000200` for `0x3f4`
+bytes at `0x67f558–78` and `0xc9000400` for `0xf4` at
+`0x825fac–c4`. Of 15 references to the two mapping pairs, eight
+manage the mappings. Six in `DE_REG_O20_CviMap` read selectors,
+update shadows or set the clock at +0x0c (`0x68149c–534`).
+`PE_CSC_HW_O20_GetInputCsc` reads coefficients from +0x24
+(`0x83b30c → 0x83b16c`). None sets CVI2 +0xc0.
+
+The kernel search covered `0x630000–0x910000`, following ADRP,
+ADD and immediate memory operands linearly to a symbol boundary
+or 6,000 bytes. It does not resolve branches or register reuse.
+In image A, literals for the table at `0x3ffe1fd8` or the CVI register
+range led to five candidate word stores at +0xc0 within 440 instructions
+or the first return or decode failure. All five are the [known
+updates](#which-signal-bits-let-hdmi-1-start-writing). Indirect
+initialization, other images and hardware reset values remain open.
+
+### Does the second CVI table set the enable?
+
+**No additional direct store found.** Image A at `0x17a530`
+loads into `0x50357b14` with four pointers in descending CVI
+order. Of 39 candidate references, nine name the CVI2 slot
+`0x50357b18` directly. Three lead to writes at +0, +4 and +8
+(`0xbdc6`, `0xbfc8`, `0xc1ae`). Five sample +0xc8
+(`0x20350`, `0x204aa`, `0x79301`, `0x79b8a`, `0x7aaa8`).
+The last, `0x81acb`, is in `0x819f4`. Applying the [same linear
+search](#does-the-c1-driver-enable-cvi2-signal-detection) to all 39
+found only that routine's four known +0xc0 stores. Stop searching
+these two tables for a direct enable.
+
+### Can HDMI 1 resume writing without another format message?
+
+**Yes in the guest, even after the pool has gone quiet.** With
+HDMI 4 on MAIN, keep HDMI 1 geometry, +0xc8 = `0x7000` and both
+60 Hz pulse trains fixed. Change only CVI2 +0xc4 and +0xcc.
+Image A reads the low half of +0xc4 first and consults +0xcc
+only on zero (`0x14ead–0x14efe`, estimate at `0x14f3b`).
+See [LG O20](#what-does-lgs-public-o20-archive-show)
+`chip/o20/pe/reg/pe_cvi_reg_o20a0.h:580–609`.
+
+| Supplied +0xc4 / +0xcc | Estimated Hz | IPP1 luma addresses programmed |
+|---|---:|---:|
+| 0 / 0 at join | 0.04 | None, no pool |
+| 0 / 6,666,667 | 60 | Three |
+| 0 / 0 after startup, twice | 0.04 | None, previous pool and address retained |
+| Restore either working counter alone | 60 | Three, same pool |
+| 0 / 13,333,333 | 30 | Three |
+| 3,255 / 13,333,333 | 60 | Three |
+
+The separate pulse estimate stayed within 0.01 Hz of 60. MAIN used
+four luma addresses in every interval. GSC1 stayed empty. No new
+format, source or layout message was required to resume. Absent
+address updates do not establish that the last buffer is safe to reuse.
+Physical timing, DMA activity and recovery remain unknown.
+
+### Can a temporary stall look like a closed writer?
+
+**Yes.** After [counter loss](#can-hdmi-1-resume-writing-without-another-format-message)
+image A cleared bits 20 and 23 at `0xc9014100` via `0xf290/0xf2e1`.
+The same word stayed at `0xffff` through all five command sequences
+while timing was absent. The subsequent close did not repeat those
+two stores. Restoring +0xc4 to 3,255 gave different results.
+
+| Commands during gap | Interrupt mask bit 1 | Selector low byte | Pool | Luma stores after recovery |
+|---|---:|---:|---|---:|
+| None or layout off alone | 0 | 0x20 | Retained | 8 |
+| Layout and submode off, source reset alone, or layout off and source reset | 1 | 0x43 | Cleared | 0 |
+
+The mask at `0xc9014014` and selector at `0xc901402c` changed
+at `0x89515` and `0xe861`. All five retained the same programmed
+pair during the gap. MAIN luma traces matched and GSC1 received no
+new luma address. These are **guest state differences**, without
+a hardware completion or drain indication. They cannot authorize
+buffer release.
+
+### Does the debug getter expose the writer mask?
+
+**No.** In the C1 kernel `DE_IO_GetDebug` passes 48 bytes to
+`DE_HAL_GetDebug` at `0x645f60` or `0x646000`. The latter returns
+zero immediately (`0x64d580–84`). Three payloads each through the
+modeled user copy, resume and internal paths all returned success
+with identical input and output. The general status printer also
+calls `DE_IO_Resume(1)` at `0x637b00` and `0x637488`, so skip
+that printer under the [passive rules](../safety.md#standing-read-only-permission).
+Its system status selector 4 reads the [decoder banks](#do-normal-gps-starts-change-the-input-record-source)
+at `0x2161cf0` (`0x6831d0–0x683248`).
+
+In image A the sampled mask and selector loads via `0x50357924`
+were in sync control, interrupt dispatch or mask setup. The direct
+mask read at `0x89a17` feeds the aggregate interrupt mask at
+`0x89a35`. No diagnostic report was identified. The scan used
+up to 55 linear instructions per literal and stopped at returns,
+unconditional jumps or decode failures. Register reuse can add
+false matches, as at `0x200c8` which uses the adjacent bank.
+
+### Can kernel error reporting identify a stalled HDMI 1 writer?
+
+**The CVI error check sampled MAIN.** C1 image A supplied three
+equal-length runs with HDMI 4 on MAIN. Continuing, losing the HDMI 1
+counters and full stop all gave the same two firmware words at
+`0xc9012228/2c` (`0x7e757/5f`). The upper half of `0xc900d8fc`
+at `0x1981e` instead gave mute reasons `0x0d`, `0x86` and `0x2bc`.
+
+The C1 kernel mapped the words at `0x67f71c–48`, `0x67f7a0`.
+The O20 getters at `0x6801a8` and `0x680178` returned the two
+firmware words and the selected mute half respectively. With
+picture enhancement ready and the O20 callback modeled,
+`vsc_check_cvi_err` (`0x66cb0c–48`) either skipped the call or
+asked for window 0. None of the three runs reported an error.
+Moving reason `0x86` to the low half as a control triggered a CVI
+error on the enabled branch. The separate window 1 notification
+path at `0x666e18–5c` skips the callback for all three nonzero
+reasons. No on-device status query.
+
+### Can the full mute and firmware readings confirm a stop?
+
+**No.** During a [timing gap](#can-a-temporary-stall-look-like-a-closed-writer)
+we sent layout off and varied delivery of submode off, source
+reset and zero geometry independently. In all four cases with
+zero geometry the complete sequence of 16 stores to the [three
+status words](#can-kernel-error-reporting-identify-a-stalled-hdmi-1-writer)
+matched, including mute reason `0x2bc`. The time of each store
+was outside the comparison. When neither submode off nor reset
+arrived the pool survived and IPP1 issued eight luma stores to
+three addresses on recovery. The other three cleared the pool
+and issued none.
+
+Without a geometry clear, layout off alone and layout off with
+source reset also produced identical sequences, this time with
+reason `0x86`. Only the first resumed. These eight simulations
+rule out a shutdown decision based on those readings, even if a
+client could obtain every update. Physical cleanup remains unknown.
+
+### Does source sync deliver an IPP1 frame?
+
+**The built-in callback records time.** In C1 kernel
+`10adace3603b`, `de_sync_init` registers `_srcsync_call`
+for “srcsync” at `0x64bab8–c8` and `test_src_sync` at
+`0x64bb10–24`. The latter was the sole direct B or BL to
+`de_srcsync_register` below `0xd00000`. The symbol is exported.
+This check does not cover indirect calls or modules.
+
+We replayed both registrations and invoked
+`VIDEO_CPU_SRCSYNC_Tasklet` (`0x652300`) six times with modeled
+clock, string comparison and logging. Dispatch through `0x64b730`
+reached `0x64b648`. Each run stored two timestamps and a callback
+counter outside the stack. With logging enabled we also saw the
+16 and 17 tick intervals. There was no frame address or completed
+slot. We supplied the tasklet calls, so the physical pulse source
+and timing remain unknown.
+
+### What does the MCU DMA notification acknowledge?
+
+**It wakes the sender waiting on the command channel.** With
+interrupt bit 28 supplied, the C1 kernel at `0x651ec0 → 0x6520d0`
+requested clear 3 and scheduled `Video_DMA_tasklet` at `0x187e8d0`.
+A zero interrupt scheduled nothing. We ran its handler separately.
+`VIDEO_CPU_DMA_FROM_MCU` at `0x650d70–a0` cleared
+`de_wakeup_send2mcu_timeout` at `0x2151f18` and woke
+`wqAckFrMCU_0` at `0x187e748`. The same queue and flag are used
+by `VIDEO_CPU_Send2MCU` at `0x64fd6c–80`, `0x64fdd8–0x64fe08`
+and `0x64fe68–74`.
+
+The guest supplied interrupt status, clear, tasklet availability,
+scheduling and wake. Nothing in that wake identifies an IPP1 frame,
+command number or hardware drain. When the firmware signals relative
+to command execution remains unknown.
+
+### Does the MCU acknowledge a stop after processing it?
+
+**It signals before validation.** C1 image A's loop at
+`0x7be44–83` calls `0x116bb8` via `0x7be56–59` when bit 31
+of `0xc9026088` is clear. The image maps `0x50357a54` to
+`0xc9026000`, also mapped in the kernel at `0x67f48c–a0`.
+We replayed the kernel packet builder at `0x64f708–0x64f7c8`,
+intercepted queue insertion, then supplied each packet separately
+to that listener with input bit 21 set.
+
+| Order in the listener | Observation |
+|---|---|
+| `0x116bfd–0x116c0a` | Copy the packet from `0xc9026100`, clear its first word and check for zero. |
+| `0x116c1b` | Set [bit 28](#what-does-the-mcu-dma-notification-acknowledge) at `0xc9026008`. Pool, start mask and programmed pair still matched the active writer. |
+| `0x116c4c/57` | Validate then dispatch the command. |
+| `0x89515 → 0x130bb → 0xba0e9` | Submode off or source reset masked starts and cleared the pool. Layout off alone did neither. |
+| `0x116c5a → 0x116b91` | Dispatcher returned, then the listener copied the command into history. |
+
+All 12 runs covered both HDMI orders, submodes 7 and 8 and
+commands 0x5a, 0x52 and 0x0c. None returned a separate reply.
+The model supplies byte copies and lock behavior. The order of
+firmware instructions gives no guarantee of interrupt delivery time,
+command acceptance, writer completion or buffer safety.
+
+### Can a window reply follow a stop already in progress?
+
+**Yes, in two successive calls to the listener.** For both jack
+orders we put a window 1 request (0x69) into the input mailbox
+at the [first acknowledgment store](#does-the-mcu-acknowledge-a-stop-after-processing-it).
+Image A still dispatched the original command from its copy at
+`0x50361ee4` and recorded it in history. The second packet remained
+intact in the mailbox when the first call returned. We then supplied
+the next input interrupt without an intervening display or writer task.
+
+This time we ran the reply packer at `0xb6e6d → 0x116aa4`.
+It wrote the 32-byte payload to `0xc9026184`, the header
+`0x02020020` to `0xc9026180` and set bit 21 at `0x116b19`.
+After submode off and source reset the pool was clear. After layout
+off alone it was still allocated. All six replies matched the active
+window control byte for byte. Sequential processing is possible,
+but the reply carries no prior command result or frame identifier.
+Arrival ordering, scheduling and an empty reply slot were supplied.
+
+### How does the kernel select a queued window reply?
+
+**In arrival order.** Two valid window replies from image A went
+through the C1 receive tasklet at `0x650a80`, queue insertion at
+`0x650b2c → 0x64f5d0` and the wake at `0x650b10`.
+`DE_KIPC_GetData` compared the byte count at `0x6505ec–f4`
+and copied the result at `0x650604`. The queue reader advanced
+one slot at `0x64fa18–28`. With a 32-byte destination seeded for
+window 1, the four supplied sequences [1], [0,1], [1,0] and [1,1]
+returned those same IDs in order, all with success. Each simulated
+one-tick wait expired before the queue read.
+
+This checks the lower receive path with copies, locking, allocation
+and waits modeled. It assumes queued replies and does not establish
+whether overlapping requests occur on the C1. Even the [correct
+window reply](#can-a-window-reply-follow-a-stop-already-in-progress)
+does not certify shutdown. Leave this getter closed.
+
+### What if the stop arrives inside the IPP1 picture wait?
+
+**A final address update can follow the stop in the model.** We
+delivered a [packet](#does-the-mcu-acknowledge-a-stop-after-processing-it)
+on a separate guest stack at the inner wait `0x792d2`, after the
+writer had begun a cycle. This differs from [a queued start](#sub0-buffer-use-and-close)
+that has yet to run. The inner wait requested flag 0x10 with a
+timeout argument of 10. We supplied no matching event.
+
+In 16 cases with submode off or source reset, the listener cleared the
+pool at `0xba0e9` and returned. The resumed task then set **both**
+address pairs to the descriptor default `0x60000000` via
+`0x11ea3/0x11f83` and `0x11e45/0x11e4f`. Subsequent supplied
+starts produced no more luma stores through step 255. In 16 controls
+with layout off alone or no command, rotation continued. Both HDMI
+orders, submodes 7 and 8, and PIC_END clear and set gave the same
+distinction. GSC1 stayed empty. This test imposed the order. The
+stores do not establish that the hardware used those addresses.
+
+### Can the scheduler select the command loop inside the wait?
+
+**Yes under the supplied ready states.** Image A registers
+IPP1 at priority 13 and LOOP at 1 (`0x739ad–ca`, `0x73af0–b0d`,
+`0x11885c–6c`). We replaced the [inner wait](#what-if-the-stop-arrives-inside-the-ipp1-picture-wait)
+stub with `0x73b24 → 0x21dd8`. At the sampled cycle, argument
+10 and the clock constant at `0x7387f–8b` gave 7,920,000 counter
+ticks. With flag 0x10 absent, IPP1 joined the event wait list
+at `0x2216e`. The scheduler selected the highest remaining ready
+priority at `0x2204a–5b`. When LOOP was the only other ready task
+it was selected. A ready priority 12 task took precedence. With
+0x10 already set, the wait returned without a switch.
+
+For both HDMI orders and submodes 7 and 8 we ran six controls each.
+For a queued stop on the selected loop, we executed `0x7be44`
+through the listener return, then invoked the recorded timeout
+callback (`0x21bf0 → 0x221c0`). IPP1 became ready again with
+`0xffff0018`. Its next luma store still used the default after
+submode off or source reset. We modeled ready lists, processor
+state, counter, arithmetic helpers, context switches and timeout
+delivery. The experiment establishes a possible choice under those
+conditions. Actual task readiness, elapsed time and DMA are unknown.
+
+### Can a complete window reply precede the last IPP1 writes?
+
+**Yes under the [modeled wait schedule](#can-the-scheduler-select-the-command-loop-inside-the-wait).**
+For both HDMI orders and submodes 7 and 8 we supplied the next
+window request on the first acknowledgment. The command loop ran
+through `0x7be7a–83`, including maintenance at `0x117cc0` and
+`0xbd83c`, and handled the next packet. In all 12 cases image A
+posted the window reply at `0x116b19` before the timeout callback.
+
+After submode off or source reset the resumed IPP1 task programmed
+four default address words and zeroed the adjacent words at
+`0xc9017108/7408/71a8/74a8`. The start mask remained set.
+Layout off alone retained the pool and issued the next normal
+pair. All three commands produced the same window reply per mode
+and jack order. This assumes another input ready on the next loop,
+an empty reply slot and both passes before timeout. It establishes
+firmware store ordering in the guest. Host receipt time, physical
+transfer and completion remain unknown.
+
+**Unfinished follow-up, excluded from the results above.** Injecting
+the next input start through the aggregate interrupt handler left
+IPP1 waiting even without a stop. In the scratch replay, bit 1 reached
+`0x20094` but the event group at `0x3ffeea80` did not gain `0x10`.
+The separate end signal yielded `0x20`. Resume from the
+[saved scheduler replay](../build.md#c1-dual-processing-replays)
+with the writer still active. Check modeled time at `0x1f938` and
+flag delivery through `0x21a64` before comparing stop commands.
+There is no stage 295 receipt or conclusion about the physical interrupt.
 
 ### Can Zoom In show HDMI 1 while HDMI 4 keeps MAIN?
 
@@ -980,6 +5413,56 @@ Host checks passed with `npm.cmd run lint`, `npm.cmd run test:controls`,
 **Decision.** Park standalone reservations. The [native client check](#can-a-native-presentation-client-reuse-hdmi-1-on-sub0)
 follows the caller that would have to supply the source and own the grant.
 
+### Physical HDMI at managed load
+
+**Closed for the saved material, 2026-12-21.** On LG OLED55C14LB
+03.53.45, no reviewed app caller passed a selectable physical HDMI port
+to a managed load that created its own secondary picture. This static
+check starts before the [earlier proxy replay](#where-the-player-chooses-its-source).
+Whether the C1 can show two physical inputs remains **unknown**.
+
+**What the load actually reads.** In `libplayerAPIs.so.1` (SHA-256 prefix
+`0b0f665415e6`), follow `Load` through `LoadCommon` at
+`0x442d8 → 0x44272 → 0x4421c`. Both normal load (`0x43e84`) and preload
+(`0x43c64`) call `parseLoadMessage`. The parser reads `mediaTransportType`
+at `0x40df2` and `option.avSink.videoSink.type` at `0x416ac`.
+`sub_video` selects role 4 at `0x42a46–0x42a5c`.
+
+Two fields looked like possible input selectors. Neither supplied the
+physical jack on this path.
+
+| Field | First use and destination |
+|---|---|
+| `option.mediaFormat.sourceAttribute` | Read as a string and saved at +0x1bc (`0x4144c–0x41484`). The display request copies it as `sourceAttribute` (`0x44ebc–0x44ed8`). |
+| `sourcePort` | Written by `setRenderReady` alongside `VDEC` from the decoder port at +0x160 (`0x44cc4–0x44cfe`). The other two writes are for `AMIXER` and `ADEC` (`0x44a9e–0x44ad8`, `0x44da8–0x44de0`). |
+
+**Caller check.** Screened 124 distinct loose ARM32 executables and
+shared objects under `build/phase-1` and `build/phase-2` (excluding G4)
+for Starfish, NDL and uMedia load imports and input/sink strings. Followed
+the browser's direct Thumb calls through the import table and branch stubs.
+
+- In `libcbe.so` (`2eb542f9011c`), the two Starfish callers build
+  `DIRECTMEDIA-ES-PLAYER` (`0x8d0e18–0x8d0e3a`, load `0x8d1934`) and
+  `BUFFERSTREAM` (`0x8d1aa6–0x8d1ab6`, load `0x8d2986`). The three
+  uMedia calls are camera (`0x3289c8a`), [ordinary media](#file-sink-at-first-load)
+  (`0x32a2d3e`) and HbbTV (`0x32bfa10`). The [physical port](#can-javascript-select-the-hdmi-sink)
+  goes to the separate external player. The [native connector](#what-does-the-native-callers-fixed-port-5-select)
+  still selects literal 5.
+- The installed 202608 SDK exposes payloads in `StarfishMediaAPIs.h:48–49`
+  and `uMediaClient.h:373–376`. `dto_types.h:165–170` classifies
+  `HDMI_INPUT` and `VHDMIRX` as video resources. The NDL load takes
+  audio/video format data (`NDL_directmedia_v2.h:75`,
+  `NDL_directmedia_types.h:190–203`). Compare the [NDL caller](../../native/phase1-ndl/directmedia.c#L18-L23)
+  and [secondary load](../../native/phase1/smp-session.h#L74-L94).
+
+This leaves indirect or uncollected callers open. The missing
+[pipeline executable](#file-sink-at-first-load) alone supplies no caller.
+Stop before any new replay, prototype or TV work. Reopen for a real
+call site that passes a physical port into that same managed presentation.
+
+Host checks passed with `npm run lint`, `npm test` (rerun with Git for
+Windows AWK available) and `git diff --check`. No build or TV access.
+
 ### Can a native presentation client reuse HDMI 1 on SUB0?
 
 **C1 OLED55C14LB, 03.53.45, 2026-12-17. Verified offline through request
@@ -1668,13 +6151,13 @@ app. They justify testing continuous dispatch in the reader, without
 claiming that it explains the duplicate name or guarantees display access.
 
 **Verified offline, 2026-12-19.** [Readiness 0.1.2](../build.md#sub0-readiness-012)
-starts the same dispatcher [before SDL](../../native/phase2-hdmi-sub0/main.cpp#L161)
-and [joins it after SDL quits](../../native/phase2-hdmi-sub0/main.cpp#L352).
+starts the same dispatcher [before SDL](../../native/phase2-hdmi-sub0/main.cpp#L168)
+and [joins it after SDL quits](../../native/phase2-hdmi-sub0/main.cpp#L298).
 The worker owns the GLib context, LS2 send, reply and cancellation.
 It publishes a copied reply to the main thread. The one-second reply
 deadline allows up to 100 ms more for worker completion. A failed join
 exits before unregister. The reader has one request slot and [only calls
-getStatus](../../native/phase2-hdmi-sub0/main.cpp#L388). The 28-second
+getStatus](../../native/phase2-hdmi-sub0/main.cpp#L332). The 28-second
 process alarm remains in place.
 
 The [host test](../../tests/host/hdmi_sub0_startup_test.cpp) forced
@@ -2205,7 +6688,7 @@ The saved role explicitly assigns the resource-client name pattern to
 the SUB0 executable. The examined checks use the process role, requested
 name and executable. None requires the call to originate in the C++
 wrapper. This supports implementing **one fresh resource client** in
-that same app. Keep the existing public [display handle](../../native/phase2-hdmi-sub0/main.cpp#L152)
+that same app. Keep the existing public [display handle](../../native/phase2-hdmi-sub0/main.cpp#L159)
 separate. Never borrow a running client's name, reuse a sample, add a
 second resource client or change policy.
 
@@ -2302,7 +6785,7 @@ not confirm that the server received nothing.
 | Nonzero result | 26 cancelled, 73 trace, 76 subscription, 77 private startup, 78 registration, 79 unresolved removal, cancellation or disconnect |
 | Incomplete exit | 74 failed join, 75 failed handle close. A watchdog termination can leave only the last stage. |
 
-**Bounds and limits.** The [application](../../native/phase2-hdmi-sub0/main.cpp#L290-L300)
+**Bounds and limits.** The [application](../../native/phase2-hdmi-sub0/main.cpp#L270-L283)
 starts with a 22 s alarm, a 12 s progression deadline and five seconds
 for OK. A four-second alarm covers private startup through close. An
 open taking 1 s or more cannot proceed to media registration. Each call
@@ -2531,7 +7014,7 @@ Only the resource-only package has demonstrated acquisition on the TV.
 | Media release or removal reply lost | Server cleared the allocation. The app still failed with 83 or 79 respectively. |
 | Client lost three seconds into the interval | All units reclaimed on media transport loss while VAL was still set. No app disconnect. |
 
-**Unsafe to test on TV.** On unresolved presentation, [exit 85](../../native/phase2-hdmi-sub0/main.cpp#L317-L325)
+**Unsafe to test on TV.** On unresolved presentation, [exit 85](../../native/phase2-hdmi-sub0/main.cpp#L320-L328)
 skips explicit release, media unregister and subscription cancellation.
 It terminates the process. This cannot keep the grant alive after
 transport loss. We separately exercised the saved display-side loss
@@ -2620,7 +7103,7 @@ then reaches `doRegister` at `0x6a3a2` without checking a watcher result.
 The watcher reads `context` at `0x6a1d8` and the sender service name at
 `0x6a214`. The status handler matches the service and passes the stored
 context to its callback at `0x66cb4–0x66ce2`. The lab uses a public
-[display handle](../../native/phase2-hdmi-sub0/main.cpp#L156) and a private
+[display handle](../../native/phase2-hdmi-sub0/main.cpp#L159) and a private
 [media handle](../../native/phase2-hdmi-sub0/ls2.h#L107). Registration
 alone does not establish delivery or order across those handles.
 
@@ -2642,7 +7125,7 @@ active and VAL connected. No display instruction ran during media loss.
 There were no watched MAIN writes. The guest supplies private peer loss.
 Whether that event arrives first on the C1 remains unknown.
 
-* **Display.** The [public app name](../../native/phase2-hdmi-sub0/main.cpp#L156)
+* **Display.** The [public app name](../../native/phase2-hdmi-sub0/main.cpp#L159)
   and [private media name](../../native/phase2-hdmi-sub0/ls2.h#L94)
   have separate [name-based transport lookups](#can-the-app-create-its-own-resource-client).
   In `videooutput.elf` (`e3f86a398e68`), initialization binds the loss
@@ -2678,6 +7161,206 @@ Neither path establishes ownership of the three media units. Never
 use the setter as a probe. The [AV wrapper](#cleanup-controls) released
 its units even after failed display cleanup. Neither candidate protects
 the inset on loss. Keep the direct route **unsafe_to_test**.
+
+### Can a system service protect SUB0?
+
+**No verified holder on OLED55C14LB 03.53.45, 2026-12-21.** The completed
+[provider lookup](../device-tests/c1-journal.md#video-sink-provider-lookup)
+found only known candidates. The registered legacy name ends in
+`legacybroadcast.videosink`. The exact `com.webos.service.videosinkmanager`
+name matched neither the filtered registration files nor the running list.
+The lookup found no file at `/usr/sbin/videosinkmanager` or under
+`/usr/lib/` for `libmedia_display_controller.so.1`, `libmdc_client.so.1`
+or `libmdc_content_provider.so.1`. This closes the checked names and
+paths. It cannot exclude a differently named or embedded provider.
+
+**Could an existing resource indirectly block SUB?** The saved C1
+`libresource_mgr` (`241500b9b1ad`) tests for `MUTUALLY_EXCLUSIVE` at
+`0x18db0–0x18dd0` and reads the nested list at `0x18f02`. Acquire calls
+`allocated_mutexes` at `0x16632` via `0xe374` (slot `0x4bd6c`).
+Compare the pinned [group parser](https://github.com/webosose/umediaserver/blob/af89f8ac3355027a90d7b299a78fb6fab9b6ffca/src/resource_manager/ResourceManager.cpp#L86-L113)
+and [conflict check](https://github.com/webosose/umediaserver/blob/af89f8ac3355027a90d7b299a78fb6fab9b6ffca/src/resource_manager/ResourceManager.cpp#L284-L304).
+The saved `build/phase-1/firmware-inspection/umediaserver_resource_config.txt`
+(`50609323ba9e`, lines 18–318) has 50 individual resources and no
+such group. SUB (284–286) and VT_CAPTURE (308–310) are independent
+entries. That file gives no basis for treating the display service's
+capture grant as a lock on the three SUB units. No runtime policy change.
+
+**Receiver ownership, verified offline.** The saved TV resource manager
+(`tvrm.elf`, SHA-256 prefix `82b6ef471b79`) acquired HDMI 1 video, purpose
+32. A separate media client with the same synthetic app ID held all
+three SUB units in `media-server.elf` (`1f3a45553139`). MAIN remained free.
+We entered `API_RM_NotifyClientDisconnection` at `0x4f714`.
+
+| Reported peer loss | TVRM release sent to media | Separate inset holding |
+|---|---|---|
+| Unrelated name | None | SUB indices 2, 1, 0 |
+| Matching HDMI peer | `HDMI_INPUT[0]` and `VHDMIRX[0]` | SUB indices 2, 1, 0 |
+
+On match at `0x4f75e`, release ran through `0x4f7b6 → 0x4c6e8 → 0x3a5dc`
+before the final-release check at `0x4c498 → 0x4c42c`. The bridge passed
+the packet to the saved server at `0x584a8`. We stopped at the receiver
+unregister import in `0x39b08` with its row empty. TVRM had no scaler
+grant to protect here. The guest modeled transport and peer loss.
+No display was simulated. Loss of the inset holder itself remains
+[a separate failure](#does-reassignment-wait-for-display-cleanup).
+
+**Why TVRM cannot confirm removal from its SUB flag.** Its subscriber
+references `/private/isConnectedToUms` and `/private/getSinkInfo` at
+`0x4037a/0x404ce`. The sink update handler at `0x6e640` reads
+`sinkInfoList`, `sinkType`, `context` and `status`. Replaying the SUB
+branch from `0x6e870` with modeled string comparisons gave the following
+values at offset `+0x8c` before context assignment at `+0x90`.
+
+| Supplied status | Connected byte |
+|---|---|
+| `logical` | 1 |
+| `physical` | 1 |
+| Synthetic unmatched string | 0 |
+
+The SUB getter at `0x27044–0x27052` uses that byte to decide whether to
+copy the context. A zero cannot identify a completed hardware teardown.
+These are branch inputs only. The provider's actual status transitions
+and whether it owns any units remain unknown.
+
+**Other leads closed for these inputs.** The saved DVB and ATSC backends
+(`aca6401ce435`, `7d6ed117b10a`) return immediately from
+`videosinkmanager_releaseSubScaler` at `0x68f2d0/0x4d9440`. Their
+disconnect and connection-state functions just return zero at
+`0x68f2a8/0x68f2b0` and `0x4d9418/0x4d9420`. The stock QML wrappers
+(`hdmi-discovery-20261111/route-{3,4}.qml:7`) name the service as a
+destination. Neither wrappers nor [permission entries](../device-tests/c1-journal.md#live-tuner-and-secondary-output-read-only-checks)
+identify its provider.
+
+The pinned OSE server [unregisters the pipeline first](https://github.com/webosose/umediaserver/blob/af89f8ac3355027a90d7b299a78fb6fab9b6ffca/src/server/uMediaserver.cpp#L138-L142).
+Its [pre-release loop](https://github.com/webosose/umediaserver/blob/af89f8ac3355027a90d7b299a78fb6fab9b6ffca/src/resource_manager/ResourceManager.cpp#L460-L467)
+only [calls back for IDs containing DISP](https://github.com/webosose/umediaserver/blob/af89f8ac3355027a90d7b299a78fb6fab9b6ffca/src/resource_manager/ResourceManager.cpp#L1048-L1060).
+That excludes `SUB_SCALER`. The [connector](https://github.com/webosose/umediaserver/blob/af89f8ac3355027a90d7b299a78fb6fab9b6ffca/src/media_display_controller/VideooutputConnector.cpp#L219-L236)
+clears bookkeeping without waiting for physical removal. This is a source
+comparison only. Neither the saved C1 server nor `libresource_mgr`
+(`241500b9b1ad`) lists `libmedia_display_controller` as a dependency.
+
+**Reproduction.** In private `build/phase-2/c1-sub0-services-20261221-001/`,
+`python -B owner.py --record` created `owner.json` (`ed3ee8dc433e`).
+`python -B owner.py` (`5950b8b0654e`) reproduced it byte for byte.
+`python -B sink.py` (`bb18b72df31c`) passed all three status cases.
+Hashes are SHA-256 prefixes. Neither replay contacts the TV.
+
+#### Does the window callback report removal?
+
+**No verified removal signal. Close this candidate.** On OLED55C14LB
+03.53.45, the two saved processor images posted changes to the MAIN
+rectangle without a close. Only a supplied window 1 record selected SUB0
+in the host replay. Actual SUB0 event production remains unknown.
+
+In the saved C1 `videooutput.elf` (`e3f86a398e68`),
+`getApplyDoneWindowRegion` reads `context` and `subscribe` at
+`0x33c9a/0x33cf6`. The sender at `0x4e42c` reads `wId`, `delayTime`
+and `displayOutput` at `0x4e4b8/0x4e4f0/0x4e53a`. It references
+`MAIN` and `SUB0` at `0x4e740/0x4e8a4` and builds a reply with
+context, delay and output at `0x4e7e6–0x4e834`.
+
+In `val-starfish.elf` (`344afde92a52`), callback registration and
+dispatch reference event `0x982922` at `0x1d400–0x1d41a` and
+`0x1cd64–0x1cd6c`. The handler checks the window ID at `0x1c7d6`
+and builds the delay and rectangle fields at `0x1c83a–0x1c8d8`.
+
+In `kernel.Image` (`10adace3603b`), `vsc_update_win_thread` at
+`0x6647a0` takes the zero return from `0x64bb68(4)` to the read at
+`0x664880–0x664890`. Request `0x8014610e` selects `DE_IO_GetVideoDelay`
+at `0x640994 → 0x6412d0 → 0x647660` (name at `0x136f580`).
+On success the thread copies 11 bytes into the event and calls the
+installed callback at `0x664894–0x6648c0`.
+
+**Processor comparison, 2026-12-21.** In [images A and B](#sub0-buffer-use-and-close)
+the GSC0 code compares four 16-bit rectangle fields at
+`0x469e → 0x1d150` and `0x402c → 0x1cf30`. A difference returns zero.
+Both writers store that zero as the window ID along with the new
+rectangle and delay, then set bit 20 (`0x46ce–0x46eb`, `0x4055–0x4077`).
+The replay entered after pointer validation with a synthetic previous
+ID of 1. No close or display read was required in these slices.
+
+| Input to the offline comparison | Both images | Host routing with modeled wake |
+|---|---|---|
+| Same rectangle | No write to the signal register | No event supplied |
+| Resize, move or zero rectangle | Bit 20 set, ID 0 | MAIN in all three cases |
+| Supplied ID 1 control | Processor bypassed | SUB0 |
+| Failed record mapping | Processor bypassed | Zero payload, MAIN |
+| No wake | Processor bypassed | Four waits, no callback |
+
+**Wake and delivery.** Bit 20 at `0x651edc` selects the queued work
+at `0x651ef4–0x651f18 → 0x652260`. Its callback slot `0x187ea70`
+points to `0x650c90`, which clears `0x215210c` and wakes the queue at
+`0x187e7c0`. The thread tests that flag at `0x6515a4`. For modeled revision
+0x24b0 the kernel selects row 4 at `0x64bd98–0x64bdd0` and installs
+`0x6845e8` at `0x64c050`. The delay getter at `0x64e058` dispatches there.
+It copies a 16-byte mapped record. On mapping failure it returned −5
+at `0x68465c`. The internal caller had zeroed the temporary record and
+returned success at `0x647734–0x64774c`. Even a zero rectangle is
+ambiguous. VAL checks the window ID at `0x1c7d6`. Videooutput selects
+MAIN for zero and SUB0 for one at `0x4e728–0x4e744/0x4e89a–0x4e8aa`.
+
+**Limits and reproduction.** The guest modeled record mapping, interrupt
+delivery, scheduling and the parsed ID between VAL and videooutput.
+The host consumed the processor results through a synthetic record.
+Only the GSC0 sites paired the bit mask and register pointer literals
+within 32 bytes in this screen. Other instruction sequences and a
+different SUB writer remain possible. No physical buffer activity,
+TV subscription or on-device driver call was tested. Nothing ties this
+event to the last read of a specific owner's buffers.
+
+In private `build/phase-2/c1-sub0-window-event-20261221-001/`,
+`python -B window.py --record` saved `events.json` (SHA-256 prefix
+`59765332158f`). `python -B window.py` (`3cf17991e7f2`) reproduced it
+byte for byte. Eight processor cases and six host cases passed.
+
+### Can two holders protect SUB0?
+
+**No for the tested split, OLED55C14LB 03.53.45, 2026-12-21.**
+The [previous child](#video-child-ownership-on-parent-loss) held the whole
+grant. This time two independent media peers held one and two units.
+The [offline runs](../build.md#direct-cleanup-checks) used separate
+registrations and subscriptions without a parent link. Both obtained
+their units via `tryAcquire` before the simulated HDMI 1 connection.
+
+| Holder lost with SUB0 active | Another client waiting for three | Smaller request in a separate run |
+|---|---|---|
+| Holder of index 2 | Stayed queued | Received index 2 |
+| Holder of indices 1 and 0 | Stayed queued | Received indices 1 and 0 |
+| Sole three-unit holder with `reserved:true` in registration | Received all three | Not tested |
+
+In all five runs the original display context and lower video layer
+remained connected. The survivor kept its units. A one-unit request
+exists in the [saved player](#which-registration-needs-the-grant).
+Partial reuse breaks exclusive ownership even though no waiter attempted
+to display a picture.
+
+The guest passed registration to `media-server.elf` (`1f3a45553139`)
+at `0x54f64`, subscription to `0x3110c`, holder requests to `0x576c0`
+and the waiter to `0x562b8`. A matching [private peer loss](#does-reassignment-wait-for-display-cleanup)
+reached pool release at `0x12680`. We checked queue depth, allocation
+rows and outgoing completions before any display cleanup. MAIN stayed
+idle. The guest modeled transport, peers and scheduling. Supplying the
+reservation field establishes no special admission or retention contract.
+No claim about physical reads, display takeover or actual TV ordering.
+
+### Native cleanup time budget
+
+**Host verified, 2026-12-21.** The old 14-second work deadline left
+eight seconds before the alarm. One in-flight display exchange can take
+1.1 seconds including worker settlement. [Ordered cleanup](../../native/phase2-hdmi-sub0/session.cpp#L224-L280)
+can need another six display exchanges and seven 500 ms media exchanges
+(three ownership checks, release, empty row, unregister and absence).
+That totals 11.2 seconds before local overhead.
+
+The [lab](../../native/phase2-hdmi-sub0/main.cpp#L113-L119) now starts
+its ten-second work clock before arming the same 22-second alarm. Late
+startup can shorten the observation. In the [timed host comparison](../build.md#direct-cleanup-checks),
+the old process reached media removal at 21.840 s and died before the
+absence check. The new one confirmed absence at 18.501 s and closed at
+18.506 s with exit 26 (cancelled). This covers responsive services only.
+Blocking calls, process death and [physical buffer retirement](#sub0-buffer-use-and-close)
+remain outside that result. **Unsafe to test on TV.**
 
 ### Video child ownership on parent loss
 
@@ -2883,6 +7566,75 @@ and ownership replies were modeled. Neither run acquired a receiver or
 scaler, established a display connection, or produced pixels. The
 direct lab has no monitored HDMI session. This path supplies no safety
 guarantee for the lab on client loss. **Unsafe to test on TV.**
+
+#### Can the C1 reuse G4 HDMI cleanup?
+
+**No verified cleanup guarantee to reuse, 2026-12-21.** The [G4
+OLED77G4WUA 03.11.20 comparison](prior-art.md#retail-g4-comparison)
+continued from the close request. [Separate offline replays](../build.md#g4-hdmi-cleanup)
+tested the watcher, video sink, resource release and loss callback.
+No live G4 or C1 run. We did not observe a single session across those
+processes or establish when the hardware stopped reading.
+
+**What the controller acknowledges.** In `libmultiviewclient`
+(`0f371c8ea2d8`), a matching `OnMultiviewCloseRequested` at
+`0x14686–0x146be` selects watcher slot +0x34. In `libav-connector`
+(`8da8f83352d6`), entry `0x5058c → 0x2e674 → 0x2e4a4` schedules
+an idle callback at `0x2e600 → 0x1e8dc`. With that callback held
+pending, the client returned to `0x146c0` and called `AckEvent` at
+`0x14236`. Its `ackProcess` payload identifies the event, processing
+state, app and watcher role (`0xe128–0xe406`). The guest stopped at
+the call. No message was sent.
+
+The G4 controller (`2b9b904115d4`) checks both client lists at
+`0x10ab0 → 0x10c76 → 0x10c7e/0x10cec` and sets its flag at `0x10d02`.
+The watcher check at `0x45f04` returned false for one pending watcher
+and true after explicit removal at `0x45ddc`. Automatic removal on
+crash is unknown. This check covers current membership.
+
+**HDMI close.** The G4 service monitor's disconnect handler in
+`utp-atsc` (`6f1a2bcb2a9e`) calls `closeBroadcast` at `0x16af3a`.
+Its external branch calls `TVExternalManager::close` at `0x16b03c`
+and builds a close request with a pipeline ID (`0x272868–0x272a1e`).
+The following links are static, conditional on delivery and object type.
+
+| Saved G4 component and SHA-256 prefix | Shutdown path |
+|---|---|
+| `extinput-integration` · `ec5745f5d7eb` | HDMI close reads the pipeline ID at `0x5bbb4`, calls `_close` at `0x5bd36` and dispatches slot +0x28 at `0x5b504` before service removal at `0x5b56a`. |
+| `libextinput-service` · `70ff932a26c0` and `libgibb-pipeline` · `8007c9f309dc` | HDMI watcher entry `0xbda9c` selects release. Its unload call at `0x8a1bc` reaches GIBB `0x14070 → 0x13a96`. WatchPipeline entry `0xbd004` selects `0x5f22c`. Controller dispatch at `0x5f42a` with HDMI entry `0xbce54` reaches unload and `doStop` at `0x57438`. |
+| `libelement-base` · `a7c565f6a56b` and `libelement-video-sink` · `d85348af8d11` | When plug-in stop runs, slot +0x1c at `0x12174` and sink entry `0x1ebcc` select `0x6ee4`. The sink builds a MAIN label at `0x6ff0`. The release test below supplies SUB0 separately. |
+
+**Three boundaries tested.**
+
+1. **Stop return.** The sink requests render-ready false at `0x7058–0x705a`
+   through `libav-proxy` (`557358160368`, `0x5dc2`) and connector
+   `0x26f68`. With initialized status supplied, the connector queued
+   `0x24408` at `0x21b8a` and the proxy returned 1. Without it, the
+   proxy returned 1008 and queued nothing. Sink stop returned zero in both.
+2. **Release request.** For one modeled connected video entry, slot
+   `0x50178` at `0x23550` called `VideoConnector::_disconnect`. The
+   modeled display send at `0x17f70` took both the failure and success
+   branches (`0x17fac/0x17fc4`). The caller continued at `0x23552`
+   without testing that return. Both reached `ResourceManagerClient::release`
+   at `0x23714` with the supplied SUB_SCALER[0]. An empty list skipped
+   release at `0x236f8`. Actual grant transfer remains unknown.
+3. **Resource client loss.** G4 `umediaserver` (`d58de0b4e81f`) registers
+   a watcher at `0x54d94–0x54dae`. Entering its callback at
+   `0x1a558 → 0x1a40c → 0x1a434` selected `libresource_mgr`
+   (`dd9d2334e09c`) slot `0x54820`. Unregister called reset at
+   `0x1fe48`. With a synthetic connection and no dependents, a nonempty
+   list reached pool release at `0x1c938` without display dispatch.
+   The empty control branched away at `0x1c92c`. The guest stopped
+   before pool mutation. Losing the foreground app alone need not lose
+   the resource client.
+
+**C1 decision.** G4's connector depends on `libmultiviewclient.so.1`.
+The C1 03.53.45 connector (`c7cffeb1437f`) has no such dependency or
+Multi View dynamic symbols. The [C1 controller lookup](#can-the-compositor-or-multi-view-assign-sub0-before-playback)
+also found no matching registration at the checked path. The shared
+[sink stop pattern](#does-gibb-stop-the-sink-it-loaded) already exists
+on C1. Neither path establishes physical removal or protects all three
+units [through client loss](#does-reassignment-wait-for-display-cleanup).
 
 ### SUB0 source and reset at the processor mailbox
 
@@ -3332,6 +8084,322 @@ the last physical read for this SUB context. Stop at this boundary.
 The [client-loss ordering problem](#direct-ownership-through-inset-teardown)
 remains separate. **Unsafe to test on TV.**
 
+#### Can GSC1 confirm the last SUB0 read?
+
+**Unknown on OLED55C14LB 03.53.45, 2026-12-21.** The saved firmware
+programs the [SUB buffer addresses](#sub0-buffer-use-and-close) on the
+GSC1 path. None of the three observations below proves that all reads
+have finished and the reader cannot issue another one. The [21 offline
+cases](../build.md#sub0-reader-checks) used simulated state. No TV access.
+
+**Luma and chroma.** In [LG's O20 archive](#what-does-lgs-public-o20-archive-show),
+`chip/o20/pe/reg/pe_gsc_reg_o20a0.h:446–466,1079–1099`
+(`d87a3b6ae841`) names bit 0 of `0xc90075a4` and `0xc90077a4`
+`reg_mif_rd_on_g1`. We seeded both bits high before setup and masked
+the GSC1 end interrupt. Image A preserved them through setup at
+`0x8391c–0x83927`, `0x83bd9–0x83bf5`, `0x83a2f–0x83a43`,
+`0x84232–0x84244` and `0x84496–0x844a8`. Neither control was read or
+written during any tested close sequence and following display pass.
+
+| Image A with both read bits seeded | SUB slot 3 | OSC1 gate bits 4 and 5 |
+|---|---|---|
+| Close delivered | Empty | Both set |
+| Both close messages omitted | Occupied | Both clear |
+| Close delivered, gate suppressed in guest | Empty | Both clear |
+| Both omitted, gate requested in guest | Occupied | Both set |
+
+The last two rows isolate the override branches at `0x80fc2–0x80fd7`
+using guest-only bit 8 at `0x3fffe518 + 0x2c/+0x28`. All rows retained
+the same plane addresses and control values `0x80000021/0x80000039`.
+These results describe software writes. They do not model hardware
+latching, power domains or actual transfers.
+
+**GSC1 END.** Image A/B handlers at `0x20b38/0x20684` copy status
+back to `0xc9007010` before testing bit 12 and its mask. The conditional
+log is at `0x20bfb/0x20747`. With logging disabled and the mode flag
+clear, the unmasked event only wrote back the status. With the mode
+flag set at `0x50362210/0x503564ac`, the same interrupt called
+`0x154b8/0x15a1c`. Both wrote new addresses to `0xc9007c4c`,
+`0xc9007e4c` and `0xc9007e8c` at `0x155b4–0x155ca/0x15b18–0x15b2e`.
+A second supplied interrupt selected a different pair. This mode is a
+counterexample to treating END alone as permanent retirement. Its use
+during actual HDMI playback is unknown.
+
+**GSC1 bus traffic.** Kernel `10adace3603b` selects the O20 table for
+chip family 0x24 at `0xa288ec–0xa28994 → 0xa29e38 → 0xa29b80`.
+The GSC1 entry at `0x1025aa8` has six nonzero read-counter addresses
+across M0, M1 and M2. See `core/lgbus/lgbus_hw.h:66–78,128–130`
+(`a056d0eb41a3`) for original and dummy traffic. With both included,
+the formatter uses four times the original value plus the dummy value
+per channel (`0xa29454–0xa29538`, `0xa2966c–0xa296b8`).
+
+| Supplied values on each channel | Displayed read value |
+|---|---|
+| Original 0 or 24,999, dummy 0 | 0.0 |
+| Original 25,000, dummy 0 | 0.1 |
+| Original 24,999, dummy 4 | 0.1 |
+| Original 0, dummy 100,000 | 0.1 |
+| Failed counter mappings | 0.0 |
+
+The mapping helper returned −5 at `0x5fd7c0–0x5fd7d0`. The formatter
+used the zeroed output anyway. An inactive monitor reported invalid
+status without sampling. The live path can wait for an interrupt
+(`0xa29878 → 0xa292e0–0xa292f8 → 0xa296cc`). Leave it untouched.
+
+The public raw data type in `include/lgbus_kapi.h:122–141`
+(`77cdbca901a3`) names bandwidth, requests and latency. It supplies
+no per-buffer completion identity. The saved O20 operation table ends
+with a return-only procedure at `0x1d35c18 → 0xa29ae8`. Header declarations
+alone establish no working passive counter interface. A positive sample
+can flag traffic on that bus client. Even exact zero over a quiet interval
+cannot establish that earlier requests have completed or that the old
+buffers cannot be selected again.
+
+#### Does a frame buffer flush retire SUB0?
+
+**No usable acknowledgment found on OLED55C14LB 03.53.45, 2026-12-21.**
+Physical completion remains unknown. The following checks used saved
+files and a [private offline replay](../build.md#sub0-flush-replay).
+
+**Hardware scope.** In [LG's O20 archive](#what-does-lgs-public-o20-archive-show),
+`chip/o20/de/de_ctr_reg_o20a0.h:441–450,4022` (`56f9e1c3f61f`) assigns
+both `SUB_BUS_AXI_FLUSH` done bits to CVD MD and VD. The register
+belongs to CVC. `chip/o20/de/de_reg_def_o20.h:53,57,64` (`470f9572fd43`)
+places CVC and GSC at separate offsets. Neither bit identifies GSC1.
+Separately, the GSC1 manual reset branch in saved kernel `10adace3603b`
+issues a store and returns zero without testing completion (image A
+`0x5b201 → 0x5b1f1 → 0x5b255`, B `0x57bb5 → 0x57ba5 → 0x57c09`).
+Static inspection only. No reset performed.
+
+**Firmware scope.** We invoked `PQE_FBUF_Flush` directly for record 11,
+bank 1 in the [SUB0 model](#sub0-buffer-use-and-close). This does
+not establish that HDMI close calls it. Image A used its active
+descriptor. Image B used its own initial RAM with A's descriptor
+copied in and the flag seeded to zero. Both returned zero with no
+hardware register reads or writes. Both changed the counters at
+`+0xc/+0x10` from 12/12 to 1/1 and retained all three address pairs.
+
+| Saved image | Entry and identifying log reference | Flag store and return | Flag before → after |
+|---|---|---|---|
+| A | `0x1b290`, `0x1b388` | `0x1b3b4`, `0x1b3e4` | 1 → 1 |
+| B | `0x1b1a0`, `0x1b298` | `0x1b2c4`, `0x1b2f4` | 0 → 1 |
+
+Image A already set the flag during initialization at `0xba200–0xba208`.
+With no further inputs, we flushed before the next interrupt, with
+input work queued, and after the task ran. In each case six display
+passes retained the last address words without rewriting them. With
+input continuing, the first two updates produced no address writes.
+The second display pass of update three programmed old pair 1, then
+updates four and five reached pairs 2 and 0 at `0x12d7e/0x12d8e/0x12d9b`.
+These writes establish address reuse in the guest. Neither schedule
+observes physical requests or their replies.
+
+#### Do we have a GSC1 transaction trace?
+
+**No qualifying evidence found for OLED55C14LB 03.53.45, 2026-12-21.**
+Physical completion remains unknown. No TV access. Close the search
+on these inputs until a [different trace or O20 specification](../device-tests/current-plan.md#sub0-reader-shutdown)
+can show both a stop covering queued work and completion of earlier reads.
+
+**Saved records.** The [offline audit](../build.md#sub0-trace-audit)
+checked 2,892 files for trace formats, read address and response
+labels, bus names and completion events. Only the kernel symbol index
+matched both address and response patterns. It lists names and offsets.
+The three other bus matches were C++ constructor names ending in
+`SettingsC1Ev`. This search cannot exclude an unlabelled binary format.
+
+**Kernel events.** In saved kernel `10adace3603b`, all 665 pointers in
+`[0x14701d0, 0x1471698)` resolved to the expected tracepoint names.
+The 1,334 ftrace registrations in `[0x1793df8, 0x17967a8)` overlap
+that set. Neither table identified a GSC1 stop or transaction event.
+
+| Candidate | What the saved kernel establishes |
+|---|---|
+| `fence_signaled` at pointer slot `0x1470e48` | No direct branch to `fence_init` at `0x41f5f0`. Nine direct branches to the signal helpers at `0x41f710/0x41f898` came from generic fence and reservation code. No verified GSC1 producer or release guarantee. This check excludes indirect calls and separate modules. |
+| `vb2_buf_done` at pointer slot `0x1470f78` | VT and GPS stop routines pass state 7 at `0x66eb0c → 0x66eb18` and `0x672f9c → 0x672fa8`. Both 6 and 7 reach the same tracepoint check at `0x55714c–0x557164 → 0x557208 → 0x557230–0x557240` for an active buffer. [LG's archive](#what-does-lgs-public-o20-archive-show) names 6 DONE and 7 ERROR in `include/media/videobuf2-core.h:192–200` (`7655008a792f`). Neither `include/trace/events/vb2.h:15–20,42` nor `v4l2.h:184–198,243` identifies the last GSC1 read. |
+| GSC1 memory protection (MPRO) | `drivers/lg_kdriver/chip/o20/lgbus/lgbus_o20_mpro.h:17–46,63–88` (`f59706c84a42`) identifies port 28 relative to CORE and protected ranges. The O20 table entry at `0x1d35df8 + 28 × 0x78` points to `GSC1` at `0x1412af8`. Its interrupt handler branches at `0xa2a724 → 0xa2a840` to a read violation report (`0x1412698`). This can identify a faulting address. It supplies no account of successful read replies. |
+
+#### Can the kernel own SUB0 until reuse is safe?
+
+**No guarantee in the two paths tested.** [Offline replay](../build.md#c1-sub0-ownership-replay)
+on saved OLED55C14LB 03.53.45 code, 2026-12-21. We tested file release
+and firmware close separately. The second test supplied the full close
+sequence explicitly. App loss reaching either path remains unknown.
+
+**File lifetime.** Kernel `10adace3603b` routes VSC open and release
+through slots `0x1880b70/78` to `0x667db0/0x665ae8`. For modeled minor
+31, open saved the handle at `0x667ea8` and marked window 1 open at
+`0x668008`. As a positive control, `vsc_set_input` at `0x669fb8`
+submitted one HDMI 1 request `[1,6,1,3,3]` at `0x66a0c0 → 0x6407a0`
+and stored the descriptor at `0x66a0cc–0x66a0e4`.
+
+Release stopped any modeled workers at `0x665b64/0x665bc4/0x665c04`,
+freed private state, cleared the handle at `0x665c50` and entered
+generic release at `0x665ca4 → 0x547358`. The final
+`0x665cc4 → 0x669f88 → 0x669fac` cleared only the open word of the
+window record, leaving `[0,3,3,1]`. No second source request or
+confirmed GSC1 wait appeared with zero workers, three workers or three
+workers plus black bar history. MAIN returned `[0,3,3,0]`. The guest
+modeled a single file, an existing driver thread, allocation, worker
+stops, signaling, event helpers and successful request transport.
+Actual worker execution and service shutdown were outside this test.
+File close cannot establish that [reassignment waits](#does-reassignment-wait-for-display-cleanup).
+
+**Separate buffers for the next session.** The [earlier synthetic pool](#sub0-buffer-use-and-close)
+let us observe descriptor and display selection. Its input address
+check at `0x11b94–0x11bbf` skipped the writer stores. This time image A
+initialized its own layout at `0xba5b4`, including record 11 via
+`0xba6f9 → 0xba33c` and `0xba6fc → 0xba430`. The resulting bounds
+were `0x60000000–0xb6200000`. These are guest defaults. The installed
+layout is unknown.
+
+We closed on each of the three display selections, then reopened
+once with no display service between input updates and once with two
+display passes after close and after each update. Slot 3 cleared in
+all six cases. In the serviced cases the window went dark before reopen.
+The first input update restored all three old descriptors at `0x1b778`.
+Across the first three updates, `0x9e7c → 0x948c → 0x11ad0` programmed
+both copies of each pair at `0x11ea3/0x11f83/0x11e45/0x11e4f`.
+
+| Last GSC1 luma / chroma selection before close | First matching IPP1 update after reopen |
+|---|---|
+| `0xa1390000 / 0x62790000` | 1 |
+| `0xa1515000 / 0x62853000` | 2 |
+| `0xa169a000 / 0x62916000` | 3 |
+
+The display address words still held the old selection at each match.
+All three continuous playback controls also matched. This rules out
+automatic separation of the two sessions' addresses in this model.
+It tells us nothing about whether a physical read was in flight at
+the match. No DMA, physical timing or TV behavior was measured.
+
+#### Can SUB0 have a permanent exclusive pool?
+
+**Candidate for process-independent reservation. Exclusive SUB0 ownership
+remains unverified.** Saved OLED55C14LB 03.53.45 kernel and image A,
+2026-12-21. The [private replay](../build.md#c1-sub0-pool-replay) follows
+boot reservation and firmware allocation. It sends no close, reopen or
+client-loss event. The [earlier lifetime result](#can-the-kernel-own-sub0-until-reuse-is-safe)
+already covers close.
+
+**Kernel lifetime.** Kernel `10adace3603b` lists `gMemCfgO20` at
+`0x187cab0`. Entries 1 and 2 are `DE_FRM_M0/M1`, with sizes
+`0xd600000/0xd200000`. The platform descriptor rows at
+`0x186d1c0/0x186d500` associate them with `DE_FRM1_cma/DE_FRM2_cma`
+and type `0x4e434d41`. `BASE_PLT_Init` at `0x5ff308` calls
+`BASE_PLT_Setup_3_0_GB_ADV` and `BASE_DEVMEM_InitDevMem`. Its
+`0x5ff3e8 → 0x5ff41c → 0x5ff64c` branch registers each region
+with type 1 at `0x5ff658 → hma_pool_register_type`. On successful
+registration it asks for the entire region at `0x5ff684 → hma_alloc`,
+aligned to 4096. There is no app or scaler-client identity on this path.
+
+With the saved configuration, the boot guest produced
+`0x62200000 + 0xd600000` and `0xab000000 + 0xd200000`, with zero
+layout errors. The test modeled chip revision `0x2400`, string
+comparison, logging and successful HMA calls. A failed registration
+skipped that region's allocation. A failed allocation also reached
+the end of this reservation loop. Successful reservation on the
+running TV is unknown.
+
+We passed the kernel-generated memory tag to image A's layout
+initializer. `_set_tag_info` copies the frame region pairs at
+`0x67dfa0–0x67dfc4` into tag offsets `0x18–0x24`, then copies the
+tag at `0x67e1b8/0x67e1cc`. The replay populated the configuration
+pointers directly and modeled memory copies and an unavailable
+optional HMA pool lookup. It executed neither firmware download nor
+register mapping. The independent firmware-default layout served as
+the second case.
+
+**Ownership inside the region.** Image A's record table at
+`0x3ffe2714` uses 24-byte rows. Initialization at
+`0xba33c/0xba430` lays out records 6, 11 and 12 within the larger
+regions. Its names table labels them `M0_CAP`, `M1_CAP` and `S0_CAP`.
+The existing SUB0 fixture reaches record 11 bank 1. Its name alone
+does not identify a physical window or establish exclusive ownership.
+
+After that fixture allocated three pairs, we called
+`PQE_FBUF_AllocPrew` at `0x1b8b0` with guest-only selector changes.
+The existing record 11 bank 1 descriptors stayed allocated throughout.
+
+| Second allocation | Firmware result in both layouts |
+|---|---|
+| Selector 1, bank 0 | `0x1b9ab–0x1b9e3` selected record 11's range. `0x1bfdd → 0x1b3e8` returned success and placed the original SUB0 pair in bank 0 too. |
+| Selector 0, bank 0, both tested expansion bits clear | Record 6 used a different pair. |
+| Selector 0, bank 0, descriptor +0x10 set to 0x200 or 0x400 | `0x1c1b4–0x1c1bf → 0x1b920–0x1b949` expanded record 6 into the original SUB0 ranges. The accepted first pair used those same bases with the planes exchanged. |
+
+All eight calls returned success and preserved the original SUB0
+descriptors. The default SUB0 first pair was
+`0xa1390000/0x62790000`. With the generated kernel tag it became
+`0xad790000/0x64990000`. This is allocator evidence for shared
+addresses. We did not program a second physical input, measure
+simultaneous DMA or establish that a stock host can reach these
+selector combinations. The meanings and runtime guards for the
+expansion bits remain unknown.
+
+**Decision.** A whole-region reservation could survive app loss while
+its internal firmware users still share addresses. The saved code
+supplies no verified app-owned reservation that excludes those users
+after scaler-client loss. An enforced exclusion covering both banks
+and expansion paths would be needed to qualify permanent ownership.
+Allocating an app buffer or keeping an application running does not
+supply that evidence. Keep the physical HDMI trial parked.
+
+#### Does firmware block a new SUB0 owner after client loss?
+
+**No effective block in the tested handoff.** Offline on saved
+OLED55C14LB 03.53.45 code, 2026-12-22. A distinct waiting client
+obtained the old addresses through the ordinary source command path
+in the model. This extends the [occupied connection](#does-sub0-reject-an-occupied-connection)
+past its previous stop. It uses no direct allocator calls or changes to
+firmware selectors. [Private replay and hashes](../build.md#c1-sub0-handoff-replay).
+
+**Service and driver.** We modeled [media loss first](#does-reassignment-wait-for-display-cleanup).
+The waiter held all three units while the old display client was still
+connected. In `videooutput.elf` (`e3f86a398e68`) the occupied path at
+`0x702d0` continued through the connected flag clear at `0x65330`,
+provider disconnect at `0x65344`, connect at `0x6fdea` and assignment
+at `0x6ff30`. The new context received plane 45 in all three cases.
+MAIN stayed vacant with no watched writes.
+
+The kernel guest submitted reset `0x52 [1,0,1,0,0]`, a zero region
+`0x68 [1,0,0,0,0,0,0,0]`, then `0x52 [1,6,1,p,p]` for port 0
+(HDMI 4) or 3 (HDMI 1). In two cases we returned −1 for the reset
+send at `0x6490b4` and omitted that command from firmware delivery.
+The zero region succeeded and [replaced the error](#sub0-source-and-reset-at-the-processor-mailbox)
+at `0x64927c–0x649280`. The third case delivered all three commands
+for HDMI 4. The mode and window helpers retained the service fixture's
+stubs. This tests the captured command subset.
+
+**Firmware.** We fed the resulting commands to a separate image A
+guest (`87f5f0cf1733`) with HDMI 1 active on SUB0. We started at each
+of the three last GSC1 selections. No display pass, new video data,
+unblank or new geometry was supplied between handoff and the next
+three IPP1 updates. Modeled input timing remained available.
+
+| Commands delivered | State before the first update | Input address programming |
+|---|---|---|
+| Zero region only, control | Slot 3, descriptors and picture count remained intact | Continued the previous rotation from counts 12, 13 or 14 |
+| Zero region then HDMI 1 or HDMI 4 | Old slot 3 pointer and descriptor count survived. Opening reset the picture count to zero | Restarted at the first old pair, then used the second and third |
+| Reset, zero region, HDMI 4 | Reset cleared slot 3 and the descriptor count | Same restart on the old three pairs |
+
+The source handler at `0xb9eda → 0xb75c4` reached
+`0xb7c4b → 0xbcf5c`. The store at `0xbcfa6` cleared the picture
+count. With reset absent the close routine at `0xbcb60` never ran.
+The task reached `0x9e30 → 0x1b8b0 → 0x1bfdd → 0x1b3e8` and
+programmed both copies of each pair at
+`0x11ea3/0x11f83/0x11e45/0x11e4f`. The three GSC1 address words
+remained unchanged. The two later starting positions distinguish the
+restart from ordinary rotation.
+
+**Decision.** The next connection cannot guarantee address protection
+after loss. Even a successful reset did not separate the buffer sets.
+The replay supplies an ordering and a transport outcome. It does not
+establish what the installed firmware runs, whether another receiver
+was producing pixels or whether old DMA reads were still outstanding.
+There is no evidence of a physical collision. This result is limited to
+the tested path and leaves [reader shutdown](../device-tests/current-plan.md#sub0-reader-shutdown)
+and independent resource protection required.
+
 ### HDMI 1 on SUB0 with MAIN free
 
 **Verified offline on saved OLED55C14LB 03.53.45 code, 2026-12-17.**
@@ -3685,6 +8753,10 @@ trial observed sequential pictures. This helper assessment used saved
 firmware only. [Device result](../device-tests/c1-journal.md#browser-hdmi-pair--40-second-retry)
 
 ### Move HDMI 1 to SUB0 before opening HDMI 4
+
+**2026-12-24 update.** A [connected move in the paired guest](#can-a-connected-hdmi-child-move-off-main-before-its-peer-starts)
+now verifies logical MAIN release with a supplied local command.
+The missing sender below still prevents app use.
 
 The [later display replay](#can-a-second-display-connection-keep-hdmi-1-on-sub0)
 tests a separate path downstream of the child and its scaler request.

@@ -2,10 +2,65 @@
 
 [Status and installed versions](../../STATUS.md) · [Device journal](c1-journal.md) · [Research history](../research/c1-hdmi-evidence-ledger.md#research-history)
 
-**No TV run is scheduled.** Only the [source check](#physical-source-at-load)
-is current. [TV readiness](#tv-readiness) and [restoration rules](#restoration-and-stop-rules)
+**No TV run is scheduled.** The [direct cleanup checks](../research/c1-hdmi-interface-map.md#can-two-holders-protect-sub0)
+still leave early reassignment possible. [TV readiness](#tv-readiness) and [restoration rules](#restoration-and-stop-rules)
 apply throughout. No prior trial authorizes another launch, installation,
 acquisition, permission change or power action.
+
+## Separate capture candidate
+
+**Offline only.** Skip [normal VTG feedback](../research/c1-hdmi-interface-map.md#which-writer-completes-buffers-in-the-vt-source-queue),
+[QUAD device 1](../research/c1-hdmi-interface-map.md#does-the-o20-interrupt-wake-quad-device-1)
+and [direct IPP2](../research/c1-hdmi-interface-map.md#can-cvi2-feed-a-writer-without-sub0).
+Do not try a MAIN transfer to retain CVI3. Location 2 was supplied
+only in simulation and [CVI3 lost the original clock](../research/c1-hdmi-interface-map.md#does-the-cvi3-clock-stay-with-the-first-jack).
+Skip [stock encoder mode](../research/c1-hdmi-interface-map.md#what-do-the-installed-encoder-libraries-request),
+[memory output](../research/c1-hdmi-interface-map.md#can-memory-output-avoid-the-sub-display),
+Stage 28 purpose combinations, output taps, [receiver queues](../research/c1-hdmi-interface-map.md#can-the-hdmi-receiver-deliver-its-own-frame-queue)
+and [picture-by-picture](../research/c1-hdmi-interface-map.md#does-picture-by-picture-bypass-gsc1).
+Skip the [two VTM helpers](../research/c1-hdmi-interface-map.md#can-either-installed-vtm-helper-consume-the-secondary-writer).
+Skip [GPS and decoder picture submission](../research/c1-hdmi-interface-map.md#can-write_picture-acquire-an-hdmi-frame),
+[LNE](../research/c1-hdmi-interface-map.md#who-fills-the-lne-input-buffer)
+and [CVI and sub-scaler freeze](../research/c1-hdmi-interface-map.md#can-the-cvi-or-sub-scaler-freeze-hold-ipp1).
+Neither [slot history](../research/c1-hdmi-interface-map.md#does-the-ipp1-slot-history-prove-a-frame-finished)
+nor [decoder notifications](../research/c1-hdmi-interface-map.md#does-either-hdmi-row-send-the-decoder-read-event)
+establishes HDMI completion. Keep [picture enhancement sampling](../research/c1-hdmi-interface-map.md#can-the-picture-enhancement-reader-isolate-cvi2)
+and address readbacks offline.
+Exclude [direct layout changes from picture-by-picture](../research/c1-hdmi-interface-map.md#can-a-previous-layout-keep-feeding-gsc1).
+The [clean start](../research/c1-hdmi-interface-map.md#does-a-clean-writer-join-disturb-main)
+is an offline control only. Skip the HAL debug menu and the
+[multi-window source selector](../research/c1-hdmi-interface-map.md#does-the-multi-window-source-selector-route-a-second-hdmi-jack).
+Do not treat [display engine close](../research/c1-hdmi-interface-map.md#does-closing-the-display-engine-file-clear-the-writer)
+or [IPP1 END](../research/c1-hdmi-interface-map.md#can-a-late-ipp1-end-event-identify-a-retired-frame)
+as a release guarantee.
+Skip [layout readbacks](../research/c1-hdmi-interface-map.md#can-the-layout-getters-confirm-shutdown)
+and timed retries. Both getters returned zero after a missed stop.
+A [later PiP setup](../research/c1-hdmi-interface-map.md#can-a-later-pip-request-display-the-previous-writer)
+could start the reader again. Source reset has no verified drain acknowledgment.
+The [completion trace](../research/c1-hdmi-interface-map.md#does-ipp1-completion-give-a-client-one-frame)
+and [freeze controls](../research/c1-hdmi-interface-map.md#can-freeze-protect-the-rotating-buffers)
+found no protected frame handoff. The [side-by-side replay](../research/c1-hdmi-interface-map.md#can-the-controller-place-the-two-hdmi-windows-side-by-side)
+requires SUB0. Skip further layout combinations and firmware identity reads.
+The [O20 power replay](../research/c1-hdmi-interface-map.md#does-attaching-the-second-port-power-down-the-first)
+used separate receiver banks and synthetic lock inputs. Skip further
+mapping, idle timer and simulated cable checks.
+Require MAIN preservation, a completed frame interface and cleanup
+through client loss. Do not call the [4K frame reader](../research/c1-hdmi-interface-map.md#does-the-installed-capture-command-reach-a-frame-producer)
+or the [CVI pixel getter](../research/c1-hdmi-interface-map.md#can-the-cvi-pixel-getter-observe-hdmi-1-passively)
+as a passive probe. Both paths can write hardware registers.
+
+[Glasshouse DISPLAY screenshots](https://github.com/rorygallagher2024/glasshouse/blob/main/docs/IMPLEMENTATION.md#one-shot-screenshots)
+are a candidate visual check once a safe picture trial exists. Verify
+installed capture support and visibility of each video plane with known
+moving sources before relying on them. A screenshot cannot verify
+hardware shutdown. Leave screenshot settings unchanged.
+
+## Paired receiver activity
+
+**Complete.** [The laptop and PS5 both produced fresh AVI packets](c1-journal.md#paired-hdmi-packet-activity)
+in both sampled intervals. Do not repeat this check or change either
+source for it. [Alternating traffic](../research/c1-hdmi-interface-map.md#can-paired-samples-distinguish-simultaneous-and-alternating-traffic)
+can give the same result. No picture test is authorized by packet activity.
 
 ## HDMI 1 alone on SUB0
 
@@ -19,30 +74,74 @@ already proved the pane can show decoded video without starting A.
 | Managed HDMI player | Identify an app-permitted caller that reaches its own initialized physical HDMI video child before the first scaler request. Match the first three-unit SUB grant to that child, show MAIN stays unused and establish bounded teardown. [Early role replay](../research/c1-hdmi-interface-map.md#hdmi-4-startup-replay) · [Delivery limits](../research/c1-hdmi-interface-map.md#can-the-app-select-sub0-directly-on-the-video-child) |
 | Direct [picture lab](../build.md#direct-picture-lab) | **Unsafe to test.** Independently distinguish removal from blanking and keep SUB protected until removal through failure and client loss. The [loss handler](../research/c1-hdmi-interface-map.md#does-reassignment-wait-for-display-cleanup) allowed reassignment before display cleanup. Keep the lab unpackaged. |
 
+### SUB0 reader shutdown
+
+**No device probe.** The [reader checks](../research/c1-hdmi-interface-map.md#can-gsc1-confirm-the-last-sub0-read)
+close the read-enable settings, clock gate, GSC1 END interrupt and
+formatted bandwidth as standalone removal tests. Skip the [CVD flush,
+frame-buffer flag and reset return](../research/c1-hdmi-interface-map.md#does-a-frame-buffer-flush-retire-sub0)
+as well. The [saved trace audit](../research/c1-hdmi-interface-map.md#do-we-have-a-gsc1-transaction-trace)
+also closes the existing captures, generic kernel events and GSC1
+memory protection logs. Exclude the [G4 close acknowledgment and sink stop](../research/c1-hdmi-interface-map.md#can-the-c1-reuse-g4-hdmi-cleanup)
+as release signals. [VSC handle close and a fresh SUB0 session](../research/c1-hdmi-interface-map.md#can-the-kernel-own-sub0-until-reuse-is-safe)
+also fail to establish safe reuse. The [boot memory reservation](../research/c1-hdmi-interface-map.md#can-sub0-have-a-permanent-exclusive-pool)
+does not establish exclusive SUB0 use inside the reserved region.
+The [extra HDMI pools](../research/c1-hdmi-interface-map.md#do-the-extra-hdmi-allocations-protect-the-secondary-frames)
+follow MAIN. The [display suspend callback](../research/c1-hdmi-interface-map.md#does-display-suspend-acknowledge-gsc1-shutdown)
+does not confirm reader shutdown.
+The [occupied SUB0 handoff](../research/c1-hdmi-interface-map.md#does-firmware-block-a-new-sub0-owner-after-client-loss)
+also rules out relying on the next connect to enforce cleanup.
+Do not start a bus monitor, poll hardware registers or infer safety
+from a quiet interval.
+
+Reopen with a documented hardware completion signal or an existing
+trace that can establish both facts for the same SUB0 buffer set.
+
+1. The reader accepted a stop that prevents further submissions,
+   including queued work or reuse of the last selected addresses.
+2. After that stop, the reader confirmed all earlier luma and chroma
+   requests finished. Require coverage of all three pairs and a way to
+   reject a stale completion from a previous connection.
+
+For an existing AXI trace, first verify the capture point covers every
+GSC1 read channel and that the stop acknowledgment covers queued and
+stalled requests through release. Start from known empty queues or a
+complete list of outstanding reads. Match accepted addresses
+(`ARVALID && ARREADY`) to accepted final replies
+(`RVALID && RREADY && RLAST`) in order per ID, including traffic sharing
+those IDs. Require zero unmatched reads touching the old ranges at
+release and reject any new one after the stop takes effect. Gaps,
+errors or unknown initial state leave completion unknown.
+[Arm IHI 0022H, A3.2–3 and A5](https://developer.arm.com/-/media/Arm%20Developer%20Community/PDF/IHI0022H_amba_axi_protocol_spec.pdf?hash=6325311012DDADF238C35A6C0FD734E520754F82&la=en&revision=71bd7c57-2ed7-487b-bc3e-68c4ab56fa5f#page=43)
+defines the protocol. Availability of such a C1 trace is unknown.
+Independently require protection of all three units through owner loss.
+
+### SUB0 window event
+
+**Closed.** The [offline replay](../research/c1-hdmi-interface-map.md#does-the-window-callback-report-removal)
+identified a MAIN geometry writer. A supplied SUB0 ID tested routing
+only. Skip a TV subscription, more geometry cases and another
+[provider lookup](c1-journal.md#video-sink-provider-lookup).
+
 ### Physical source at load
 
-**One offline check.** Does the managed media player have an app-facing
-load path that selects physical HDMI 1 and creates its own secondary
-presentation? Check the saved source selectors and SDK call sites for an
-actual input argument before tracing more playback code.
+**Closed.** The [saved caller check](../research/c1-hdmi-interface-map.md#physical-hdmi-at-managed-load)
+found no physical port selection in a managed secondary load. Skip another
+scan of these inputs. No TV collection, prototype or trial follows.
 
-1. Require a caller that passes a selectable physical port into the
-   managed load itself. Look for its first consumer. The browser
-   [external selector](../research/c1-hdmi-interface-map.md#can-javascript-select-the-hdmi-sink)
-   opens a separate player. The [local player](../research/c1-hdmi-interface-map.md#where-the-player-chooses-its-source)
-   supplies VDEC. Neither qualifies. Exclude the
-   [fixed port 5](../research/c1-hdmi-interface-map.md#what-does-the-native-callers-fixed-port-5-select)
-   and the [later setter](../research/c1-hdmi-interface-map.md#does-the-managed-pipeline-forward-setsink-to-the-hdmi-video-child).
-2. Stop if no distinct caller exists in the saved material. A missing
-   media process, a string, a fabricated source descriptor or a supplied
-   owner ID cannot establish the path. Record the missing link once.
-   No TV collection, prototype or trial follows from that result.
-3. Only for a real caller, follow the same owner from the physical port
-   to its video child and first scaler request. Require three SUB units,
-   no MAIN and independent cleanup before considering any trial.
+Reopen only with a distinct app-permitted caller and the code that consumes
+its physical port argument at load. Exclude fixed port 5, a separate
+external player, a supplied owner ID and a later sink change. Follow the
+same owner to its video child and first scaler request. Require three SUB
+units, no MAIN and independent cleanup before considering a trial.
 
 ### Evidence to keep and work to skip
 
+- Keep the [12-second cleanup reserve](../research/c1-hdmi-interface-map.md#native-cleanup-time-budget)
+  inside the existing alarm. Never extend the alarm to finish playback.
+  Skip split holders and `reserved:true`. A new mechanism must prevent
+  even a one-unit grant while the old display remains attached, including
+  after loss of the process that held the grant.
 - [Readiness 0.1.2](c1-journal.md#sub0-readiness-012-launch),
   [registration 0.1.4](c1-journal.md#sub0-registration-014-launch)
   and [resource 0.1.5](c1-journal.md#sub0-resource-015-launch) are
@@ -64,7 +163,11 @@ actual input argument before tracing more playback code.
   that writes a resume flag and the [cached selector](../research/c1-hdmi-interface-map.md#can-cached-vsc-status-confirm-attachment).
 - [Child loss](../research/c1-hdmi-interface-map.md#video-child-ownership-on-parent-loss)
   still allowed early reassignment. [GIBB stop](../research/c1-hdmi-interface-map.md#does-gibb-stop-the-sink-it-loaded)
-  queued disconnect on a MAIN control even after failed start. Repeating
+  queued disconnect on a MAIN control even after failed start. A
+  [pending retry](../research/c1-hdmi-interface-map.md#can-a-retry-seize-main-during-sink-destruction)
+  could take a newly free MAIN even during destruction. The last
+  disconnect released it with modeled delivery. Skip timer tests.
+  Require evidence that old requests have ended before reopening a managed pane. Repeating
   callback orderings or forcing the queue cannot prove completion.
   Resume only with a new ownership mechanism or independent observation.
 
@@ -153,7 +256,10 @@ policy change, reactivation or repeat preflight.
 ## HDMI 4 and HDMI 1
 
 **Parked until a physical source moves on SUB0 alone.** Add HDMI 4
-on MAIN only after HDMI 1 passes. For the reversed placement, first
+on MAIN only after HDMI 1 passes. Use fixed 1920×1080p60 on both
+sources with VRR and FreeSync off. Check the actual output modes
+before interpreting the [two 960×540 panes](../research/c1-hdmi-interface-map.md#can-the-controller-place-the-two-hdmi-windows-side-by-side).
+For the reversed placement, first
 prove HDMI 4 alone on SUB0. In one continuous observation match distinct
 receiver grants to both physical ports and their display contexts.
 Keep the first receiver active through the second start. Check for
@@ -161,9 +267,14 @@ Keep the first receiver active through the second start. Check for
 and renewed MAIN requests. A [fresh format message](../research/c1-hdmi-interface-map.md#does-hdmi-1-produce-fresh-timing-for-sub0)
 can arrive while muted.
 
+For this first pairing prefer [audio from HDMI 4 alone](../research/c1-hdmi-interface-map.md#does-ps5-audio-displace-either-hdmi-picture-grant).
+Do not require an audio switch to establish two moving pictures.
+
 **Pass condition.** The owner sees different content advancing on both inputs during the same interval. Closing either pane leaves the other advancing. After exit the owner confirms normal viewing, sound and remote control.
 
-Use one teardown owner per pane. Keep the parent alive until child
+Use one teardown owner per pane. Close by [pipeline ID](../research/c1-hdmi-interface-map.md#can-hdmi-1-keep-sub-when-hdmi-4-gets-main-without-a-takeover).
+In the model a shared client disconnect released both receivers.
+Keep the parent alive until child
 cleanup finishes and require a matched successful owner reply, even
 with a grant. The [wrapper](../research/c1-hdmi-interface-map.md#can-the-app-confirm-sub0-disconnected-before-removing-the-client)
 can release SUB before a reliable display result. Its [shutdown](../research/c1-hdmi-interface-map.md#who-owns-the-first-inset-disconnect)

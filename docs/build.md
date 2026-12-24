@@ -308,6 +308,388 @@ CMake builds through `git diff --check` passed again. Both builds were
 current, four CTest groups passed and all 44 manifest files matched.
 No packaging, installation, input selection or Windows display changes.
 
+### Separate capture routing audit
+
+**Private offline audit, 2026-12-22.** From the repository root,
+`python -B build/phase-2/c1-separate-capture-20261222-001/audit.py`
+reproduced the [routing results](research/c1-hdmi-interface-map.md#is-there-a-separate-capture-route-below-tvrm)
+byte for byte. Script SHA-256 prefix `f1aee5a0874c`, exclusive
+`--record` receipt `59dd3198ebe9`. It pins the saved kernel and
+ownership fixture, checks the GPS input table and CVI stub bytes,
+dispatches four source windows and probes the IPP3 format gate.
+Three incomplete frame configurations provide rejection controls.
+There is no TV access, application build or package.
+
+### C1 VTG source replay
+
+**Private offline replay, 2026-12-22.** From the repository root,
+`python -B build/phase-2/c1-vtg-source-20261222-001/trace.py`
+reproduces the [IPP3 source checks](research/c1-hdmi-interface-map.md#can-ipp3-select-hdmi-1-while-hdmi-4-keeps-main).
+Script SHA-256 prefix `33279b8ab7d5`, exclusive `--record` receipt
+`trace.json` prefix `40610628c33e`. Four plane settings, four kernel
+port cases and fourteen firmware cases use the pinned ownership fixture,
+synthetic shared memory and separate kernel and firmware guests.
+No application build, package or TV access.
+
+### C1 CVI2 writer replay
+
+**Private offline replay, 2026-12-22.** From the repository root,
+`python -B build/phase-2/c1-cvi2-writer-20261222-001/audit.py`
+reproduced the [IPP2 results](research/c1-hdmi-interface-map.md#can-cvi2-feed-a-writer-without-sub0)
+byte for byte. Script SHA-256 prefix `e84a81b6caac`, exclusive
+`--record` receipt `audit.json` prefix `2f8463a4f611`. Two kernel
+window checks and ten firmware cases use the pinned VTG fixture with
+modeled CVI2 timing and task waits. No application build or TV test.
+
+### C1 encoder replay
+
+**Private offline replay, 2026-12-24.** From the repository root,
+`python -B build/phase-2/c1-venc-cvi2-20261222-001/audit.py`
+reproduced the five [encoder cases](research/c1-hdmi-interface-map.md#can-the-encoder-use-cvi2-without-a-sub0-display)
+byte for byte. Script SHA-256 prefix `ebcc93ecf27f`, exclusive
+`--record` receipt `audit.json` prefix `458503020cde`. Uses the pinned
+VTG fixture, modeled interrupts and separate kernel and firmware guests.
+No application build or TV test.
+
+The follow-ups also reproduced their private JSON receipts byte
+for byte. Run from the repository root with the same dependencies.
+
+| Command | Script / receipt SHA-256 prefixes | Scope |
+|---|---|---|
+| `python -B build/phase-2/c1-venc-services-20261224-001/audit.py` | `32ec0260ffaf` / `870d16c2bc14` | [Both services](research/c1-hdmi-interface-map.md#can-the-stock-recording-services-select-hdmi), twelve Thumb cases with intercepted calls and three kernel comparisons |
+| `python -B build/phase-2/c1-venc-irq-20261224-001/audit.py` | `e23b1cd9c604` / `b6663edcf4b7` | [Interrupt, worker and release](research/c1-hdmi-interface-map.md#does-an-h1-event-protect-a-frame-through-close), seven cases including delayed work and a busy codec |
+| `python -B build/phase-2/c1-val-encoder-20261224-001/audit.py` | `3fb61d090319` / `a133b6ebc88f` | [VAL output mode 1](research/c1-hdmi-interface-map.md#can-val-select-and-stop-the-encoder-input), two provider traces and four firmware disconnect cases |
+| `python -B build/phase-2/c1-venc-output-20261224-001/audit.py` | `f66e63489a3a` / `fa3a080bf4df` | [Encoded output](research/c1-hdmi-interface-map.md#does-the-encoder-expose-completed-output), synthetic index and stream ranges and archive comparison |
+| `python -B build/phase-2/c1-venc-adapter-20261224-001/audit.py` | `a34e84ecaae0` / `2f02f1e2fe8f` | [Installed HAL and adapter](research/c1-hdmi-interface-map.md#what-do-the-installed-encoder-libraries-request), four command order and HDMI port cases |
+
+### C1 capture and selector checks
+
+**Private offline replays, 2026-12-24.** These commands reproduced
+their original exclusive JSON receipts byte for byte from the repository
+root. No capture, application launch or register access on the TV.
+
+| Command | Script / receipt SHA-256 prefixes | Scope |
+|---|---|---|
+| `python -B build/phase-2/c1-adapter-capture-20261224-001/audit.py` | `2b0181a44594` / `5d16dc5078a7` | [Capture dispatch](research/c1-hdmi-interface-map.md#does-the-installed-capture-command-reach-a-frame-producer) and two controls, modeled descriptors and OS helpers |
+| `python -B build/phase-2/c1-cvi2-selector-20261224-001/audit.py` | `2ff6717d728a` / `e5ba1f9c00d9` | [Window 2 selector](research/c1-hdmi-interface-map.md#can-window-2-hold-the-hdmi-selector-independently), both port orders on two revision controls |
+| `python -B build/phase-2/c1-memory-mode-20261224-001/audit.py` | `dfd6e9ec31a5` / `bb308cf50750` | [Memory output](research/c1-hdmi-interface-map.md#can-memory-output-avoid-the-sub-display), four writer cases and two partial general capture traces |
+| `python -B build/phase-2/c1-receiver-queues-20261224-001/audit.py` | `4ae04a4231f5` / `909ec545be6c` | [Receiver capabilities](research/c1-hdmi-interface-map.md#can-the-hdmi-receiver-deliver-its-own-frame-queue), two chip controls and 13 handler tables |
+| `python -B build/phase-2/c1-layout-modes-20261224-001/audit.py` | `382252f71b47` / `0646a96e3664` | [Three and four windows](research/c1-hdmi-interface-map.md#can-three-or-four-windows-supply-frames-without-sub0), both jack orders and six short controls |
+| `python -B build/phase-2/c1-pbp-nd0-20261224-001/audit.py` | `160387fac5c5` / `e4254a9b811a` | [Picture-by-picture](research/c1-hdmi-interface-map.md#does-picture-by-picture-bypass-gsc1), both jack orders with modeled success and timeout |
+| `python -B build/phase-2/c1-source-vtm-20261224-001/audit.py` | `8ad0b713bccc` / `9bad4e6c4755` | [Source capture](research/c1-hdmi-interface-map.md#can-either-installed-vtm-helper-consume-the-secondary-writer), six source selections |
+| `python -B build/phase-2/c1-quad-vtm-20261224-001/audit.py` | `7b77532953ff` / `486209528e7d` | [QUAD capture](research/c1-hdmi-interface-map.md#can-either-installed-vtm-helper-consume-the-secondary-writer), two capacities and both jack orders |
+| `python -B build/phase-2/c1-pqe-selection-20261224-001/audit.py` | `fa473f81172f` / `aa9550e3edb0` | [Embedded firmware selection](research/c1-hdmi-interface-map.md#which-embedded-image-do-the-c1-flags-select), saved flags and three controls. The separate one-use reader `selection.cjs` (`49d632faa15f`) is spent. |
+
+### C1 dual processing replays
+
+Private offline fixtures for the OLED55C14LB 03.53.45 reference,
+2026-12-24. Run from the repository root. Each compares its result
+against the original JSON receipt. The two display cases use the
+unsafe-on-device SUB0 path only in emulation.
+
+| Command | Script / receipt SHA-256 prefixes | Scope |
+|---|---|---|
+| `python -B build/phase-2/c1-ipp1-completion-20261224-001/audit.py` | `64b63bfd6891` / `4c490430fcb6` | [Writer rotation](research/c1-hdmi-interface-map.md#does-ipp1-completion-give-a-client-one-frame), timing and unit status controls |
+| `python -B build/phase-2/c1-ipp1-freeze-20261224-001/audit.py` | `3ce64b00a1e8` / `4c0e25100482` | [Full interrupt and freeze](research/c1-hdmi-interface-map.md#can-freeze-protect-the-rotating-buffers), three selections per jack order |
+| `python -B build/phase-2/c1-dual-writers-20261224-001/audit.py` | `ce8e31383cf4` / `d966a109566a` | [Two writers](research/c1-hdmi-interface-map.md#can-both-hdmi-processing-tasks-advance-independently), four schedules and eight disconnects |
+| `python -B build/phase-2/c1-dual-display-20261224-001/audit.py` | `dd4b9fbba83a` / `ed5c2021e136` | [Two display readers](research/c1-hdmi-interface-map.md#can-both-display-readers-advance-together), writer comparisons, dark bits and independent removal |
+| `python -B build/phase-2/c1-dual-regions-20261224-001/audit.py` | `091128b68486` / `b6a741b02667` | [Side-by-side geometry](research/c1-hdmi-interface-map.md#can-the-controller-place-the-two-hdmi-windows-side-by-side), four assignments |
+| `python -B build/phase-2/c1-receiver-banks-20261224-001/audit.py` | `9c1b8dcaf705` / `1943acdeeb19` | [Receiver banks](research/c1-hdmi-interface-map.md#do-hdmi-1-and-hdmi-4-share-receiver-registers), four clock and lock cases |
+| `python -B build/phase-2/c1-receiver-idle-20261224-001/audit.py` | `74ac20f548e1` / `2b84be57ca03` | [Idle controls](research/c1-hdmi-interface-map.md#can-selecting-hdmi-4-put-hdmi-1-to-sleep), two input orders per revision |
+| `python -B build/phase-2/c1-receiver-scan-20261224-001/audit.py` | `947c2e860bc1` / `3423ab6a8a51` | [Startup and 5 V](research/c1-hdmi-interface-map.md#which-ports-does-o20-scan), 24 scans |
+| `python -B build/phase-2/c1-receiver-power-20261224-001/audit.py` | `bb01e6363516` / `91d661f0d899` | [Power and hot plug](research/c1-hdmi-interface-map.md#does-attaching-the-second-port-power-down-the-first), four staged attachments |
+| `python -B build/phase-2/c1-pair-activity-20261224-001/verify.py` | `8f1ad4274516` / `23afcca490ae` | [Original paired AVI counters](research/c1-hdmi-interface-map.md#can-we-observe-fresh-packets-on-both-hdmi-inputs), frozen `audit.py` (`1e445ccb3e0d`) and `original.awk` (`877ddeb6d75b`), four sequences and eight rejection cases per revision |
+| `python -B build/phase-2/c1-pair-irq-20261224-001/audit.py` | `d97aa191d4b8` / `850375275131` | [AVI interrupt attribution](research/c1-hdmi-interface-map.md#can-one-avi-interrupt-increment-both-port-counters), two revision fixtures and both input orders |
+| `python -B build/phase-2/c1-pulse-dispatch-20261224-001/audit.py` | `7c0abfd8ac07` / `f3cde319b28b` | [Interrupt dispatch](research/c1-hdmi-interface-map.md#does-the-firmware-enable-both-input-interrupts), four schedules and 28 gate controls |
+| `python -B build/phase-2/c1-independent-clocks-20261224-001/audit.py` | `3cbe83baf36a` / `5855af4a30dc` | [Independent clocks](research/c1-hdmi-interface-map.md#can-the-two-input-clocks-differ), three rate pairs and a timeout control |
+| `python -B build/phase-2/c1-main-event-20261224-001/audit.py` | `c6d5c49ff3df` / `f16c46e26488` | [MAIN event lifetime](research/c1-hdmi-interface-map.md#does-main-skip-every-other-input-pulse), four timing cases and option controls |
+| `python -B build/phase-2/c1-ipp4-hdr-20261224-001/audit.py` | `b949a520fe66` / `a2398ef6b276` | [IPP4 M1 HDR](research/c1-hdmi-interface-map.md#does-ipp4-give-the-app-another-frame-path), 18 states with two branch controls each |
+| `python -B build/phase-2/c1-nd1-capture-20261224-001/audit.py` | `8757631d0216` / `eb8ca3cb3ea7` | [ND1 capture reader](research/c1-hdmi-interface-map.md#can-nd1-read-the-secondary-hdmi-writer), 24 states with a branch control each |
+| `python -B build/phase-2/c1-h1-image-source-20261224-001/audit.py` | `80cbb40d6fee` / `5afc2cb3c428` | [H1 image source](research/c1-hdmi-interface-map.md#does-the-h1-image-helper-receive-the-encoder-input-pair), four producer sequences |
+| `python -B build/phase-2/c1-counter-limits-20261224-001/audit.py` | `f49292a94298` / `929ae8287703` | [Receiver counter controls](research/c1-hdmi-interface-map.md#do-avi-or-sync-counters-prove-receiver-lock), two ports and two modeled revisions |
+| `python -B build/phase-2/c1-pair-publication-20261224-001/audit.py` | `cb1655467fc8` / `417bc696adc0` | [Unselected timing](research/c1-hdmi-interface-map.md#does-the-receiver-loop-publish-both-sizes-before-selection), six cold starts and loss controls |
+| `python -B build/phase-2/c1-pair-unequal-20261224-001/audit.py` | `980cd5d03289` / `9013b8fd95b6` | [Unequal source sizes](research/c1-hdmi-interface-map.md#can-two-different-input-sizes-reach-the-display-together), four cold starts through display selection |
+| `python -B build/phase-2/c1-pair-relock-20261224-001/audit.py` | `606f753ed382` / `aee5aec11f6b` | [Secondary loss and return](research/c1-hdmi-interface-map.md#does-hdmi-4-keep-advancing-when-hdmi-1-loses-sync), both size directions with timeout controls |
+| `python -B build/phase-2/c1-browser-texture-20261224-001/audit.py` | `0e1ff25d7440` / `dd21fe500474` | [Browser texture calls](research/c1-hdmi-interface-map.md#can-the-browser-select-a-second-hdmi-texture), six player cases and two isolated initializers |
+| `python -B build/phase-2/c1-vtv-planes-20261224-001/audit.py` | `3f1d17240015` / `eda026ed2741` | [VTV plane 0](research/c1-hdmi-interface-map.md#which-hdmi-input-does-vtv-return), four unequal-input cases |
+| `python -B build/phase-2/c1-fpp-table-20261224-001/audit.py` | `a4be7626dd6b` / `ba996cc00e30` | [FPP table selection](research/c1-hdmi-interface-map.md#does-fpp-publish-the-secondary-writer-pool), eight runs with isolated copy controls |
+| `python -B build/phase-2/c1-paired-lock-20261224-001/audit.py` | `cf8c3c50f642` / `91cc9973ccff` | [Paired lock and timing](research/c1-hdmi-interface-map.md#can-paired-status-confirm-fresh-receiver-timings), both renderers with same-clock size and rate changes |
+| `python -B build/phase-2/c1-paired-vic-20261224-001/audit.py` | `8fbb03119e84` / `7b2095833205` | [AVI timing change](research/c1-hdmi-interface-map.md#what-tells-the-receiver-about-a-new-rate-at-the-same-clock), both sizes and three delivery controls |
+| `python -B build/phase-2/c1-reader-cadence-20261224-001/audit.py` | `5f5241d2109f` / `2d88c371e4cd` | [Reader cadence change](research/c1-hdmi-interface-map.md#can-the-secondary-reader-change-cadence-without-stopping-main), three metadata cases |
+| `python -B build/phase-2/c1-main-uhd-20261224-001/audit.py` | `2915bac60a0e` / `97afa83e5894` | [UHD MAIN and 1080p control](research/c1-hdmi-interface-map.md#does-simulated-4k-main-displace-hdmi-1), same HDMI 1 input |
+| `python -B build/phase-2/c1-cvi-link-20261224-001/audit.py` | `1e236cb8f6f6` / `8d82cd5f78f5` | [CVI selector and metadata mapping](research/c1-hdmi-interface-map.md#do-the-hdmi-clock-and-data-selectors-agree), five codes and both port orders |
+| `python -B build/phase-2/c1-pair-occupied-20261224-001/audit.py` | `0b99a709d06a` / `ef598e1a5fd8` | [Occupied scaler](research/c1-hdmi-interface-map.md#what-happens-when-main-occupies-the-secondary-scaler), seven states and both rate-change orders |
+| `python -B build/phase-2/c1-pip-release-20261224-001/audit.py` | `9af4ca5e77ef` / `277e6bde6a7d` | [Release and reselection](research/c1-hdmi-interface-map.md#does-releasing-the-secondary-scaler-restore-hdmi-1), three polls and five controls |
+| `python -B build/phase-2/c1-occupied-service-20261224-001/audit.py` | `afcd8731a759` / `535437a649c1` | [Display service transitions](research/c1-hdmi-interface-map.md#can-repeated-video-updates-clear-pip), 16 cases |
+| `python -B build/phase-2/c1-scaler-power-lifecycle-20261224-001/audit.py` | `bb84da8ea206` / `6c06e047c864` | [O20 suspend and resume](research/c1-hdmi-interface-map.md#does-display-suspend-acknowledge-gsc1-shutdown), 32 modeled driver cases |
+| `python -B build/phase-2/c1-hdmi-bt-pool-20261224-001/audit.py` | `b687ef828b43` / `b865573cd9ff` | [Extra HDMI pools](research/c1-hdmi-interface-map.md#do-the-extra-hdmi-allocations-protect-the-secondary-frames), 24 allocation cases and three paired delays |
+| `python -B build/phase-2/c1-cvi-getter-scope-20261224-001/audit.py` | `155f8eabd0a0` / `707bb3b40335` | [CVI observation boundary](research/c1-hdmi-interface-map.md#can-the-cvi-pixel-getter-observe-hdmi-1-passively), eight cases stopping before writes |
+| `python -B build/phase-2/c1-paired-clock-changes-20261224-001/audit.py` | `d03a3656de30` / `31fe3ad01abf` | [Paired signal changes](research/c1-hdmi-interface-map.md#can-link-changes-disqualify-a-paired-sample), 18 report pairs across both modeled revisions |
+| `python -B build/phase-2/c1-paired-collector-20261224-001/audit.py` | `c2c3234ce474` / `005524f5b9de` | [Three collection schedules](research/c1-hdmi-interface-map.md#can-paired-samples-distinguish-simultaneous-and-alternating-traffic), synthetic C1 driver reports and fake transport |
+| `python -B build/phase-2/c1-graphic-sink-20261224-001/audit.py` | `dedc0d27ec28` / `194225ec1848` | [Graphics and video roles](research/c1-hdmi-interface-map.md#can-the-graphics-scaler-acquire-hdmi-for-a-pane), twelve cases |
+| `python -B build/phase-2/c1-hdmi-pad-20261224-001/audit.py` | `098dbb0a4a16` / `e895cb48244b` | [HDMI pad and graphics imports](research/c1-hdmi-interface-map.md#does-the-hdmi-output-pad-supply-a-graphics-buffer), four synthetic deliveries attempted |
+| `python -B build/phase-2/c1-pair-unplug-20261224-001/audit.py` | `1691d0d17d04` / `d1bec3a0bb02` | [Receiver unplug and timed video mute](research/c1-hdmi-interface-map.md#can-losing-one-hdmi-cable-delay-the-other-picture), twelve cases |
+| `python -B build/phase-2/c1-pair-cold-20261224-001/audit.py` | `92ba9318cc4f` / `f3c7d3701dcf` | [Cold receiver loop](research/c1-hdmi-interface-map.md#how-far-does-the-receiver-get-from-two-absent-cables), ten cases |
+| `python -B build/phase-2/c1-pair-late-arrival-20261224-001/audit.py` | `0d307d0c3714` / `5596e8539ec9` | [Late second source](research/c1-hdmi-interface-map.md#can-a-second-input-join-an-already-running-pane), four startup sequences |
+| `python -B build/phase-2/c1-pair-live-layout-20261224-001/audit.py` | `b279680c14d6` / `cff1519f674f` | [Move a centered pane](research/c1-hdmi-interface-map.md#can-a-centered-hdmi-pane-move-aside-before-its-peer-has-timing), two late-input schedules |
+| `python -B build/phase-2/c1-pair-no-takeover-20261224-001/audit.py` | `b90ea25e1fa2` / `b57518eed076` | [Independent scaler requests and receiver release](research/c1-hdmi-interface-map.md#can-hdmi-1-keep-sub-when-hdmi-4-gets-main-without-a-takeover), six cases |
+| `python -B build/phase-2/c1-pair-audio-20261224-001/audit.py` | `cf69b9738ec8` / `28e66410ada7` | [HDMI audio and video allocation](research/c1-hdmi-interface-map.md#does-ps5-audio-displace-either-hdmi-picture-grant), eight cases |
+| `python -B build/phase-2/c1-pair-same-pipeline-20261224-001/audit.py` | `7d0786ddda26` / `35d5458cb163` | [One audio allocation across existing IDs](research/c1-hdmi-interface-map.md#can-audio-move-between-the-two-video-pipelines), four cases |
+| `python -B build/phase-2/c1-pair-display-contexts-20261224-001/audit.py` | `778ae17a2d33` / `b163eac48e21` | [Two fresh display contexts](research/c1-hdmi-interface-map.md#can-one-app-open-both-display-contexts-from-idle), eight cases |
+| `python -B build/phase-2/c1-pair-mute-delivery-20261224-001/audit.py` | `e60acc0850ee` / `406f19fe14b4` | [Paired mute delivery](research/c1-hdmi-interface-map.md#can-the-same-video-mute-caller-control-both-panes-independently), eight normal and sixteen delayed cases |
+| `python -B build/phase-2/c1-pair-close-order-20261224-001/audit.py` | `8d57b2c38f92` / `d71162130d22` | [Close versus AV delivery](research/c1-hdmi-interface-map.md#does-disconnect-wait-for-the-av-manager-to-mute-the-pane), four service runs and sixteen delivery cases |
+| `python -B build/phase-2/c1-pair-combined-grant-20261224-001/audit.py` | `cb15d8d0f261` / `8b8c04f1b3f8` | [Combined input and scaler grant](research/c1-hdmi-interface-map.md#can-one-media-grant-bind-hdmi-1-and-sub-for-the-stock-receiver), six acquisition orders and receiver choices |
+| `python -B build/phase-2/c1-lock-history-20261224-001/audit.py` | `9c95ef80c355` / `4c5cfba004c9` | [Receiver configuration and timing events](research/c1-hdmi-interface-map.md#can-the-hdmi-port-count-or-timing-log-prove-overlapping-lock), eight overlap controls |
+| `python -B build/phase-2/c1-pair-video-elements-20261224-001/audit.py` | `7a8184248f14` / `fa4f1a67c1be` | [HDMI input and sink creation](research/c1-hdmi-interface-map.md#can-the-hdmi-pipelines-share-a-video-element-despite-different-jacks), two allocator orders and four sharing controls |
+| `python -B build/phase-2/c1-pair-driver-ports-20261224-001/audit.py` | `8aff8beb7bb0` / `f00a1004d0b0` | [Two plug-ins and receiver handles](research/c1-hdmi-interface-map.md#do-both-hdmi-plug-ins-keep-polling-their-own-hardware-ports), sixteen lifecycle cases |
+| `python -B build/phase-2/c1-pair-linked-sinks-20261224-001/audit.py` | `a24d8b9aee8c` / `48a71979f88e` | [Linked ports and sink requests](research/c1-hdmi-interface-map.md#do-both-display-requests-follow-their-linked-hdmi-sources), four order cases and four crossed controls |
+| `python -B build/phase-2/c1-pair-deferred-start-20261224-001/audit.py` | `0784e8986dfb` / `9a97ad3835dc` | [Queued HDMI starts](research/c1-hdmi-interface-map.md#can-a-stopped-hdmi-pane-still-compete-for-main), twelve schedules with two receiver and two display clients |
+| `python -B build/phase-2/c1-pair-stop-boundary-20261224-001/audit.py` | `39b5edd53ffb` / `627232487ba8` | [Separate grants across stop](research/c1-hdmi-interface-map.md#does-a-separate-scaler-prevent-a-late-hdmi-start), twelve normal-window schedules with a simulated early HDMI 1 role |
+| `python -B build/phase-2/c1-pair-video-information-20261224-001/audit.py` | `2de920ab6d38` / `57f8303b0afd` | [Receiver metadata to display](research/c1-hdmi-interface-map.md#can-each-hdmi-source-supply-its-own-video-metadata), two startup and two metadata orders with a single-port size change |
+| `python -B build/phase-2/c1-pair-window-defaults-20261224-001/audit.py` | `02d3ab5ae6d8` / `05713070c4d4` | [Window defaults](research/c1-hdmi-interface-map.md#do-the-hdmi-window-modes-create-a-split-automatically), three window modes in both opening orders |
+| `python -B build/phase-2/c1-pair-denied-main-20261224-001/audit.py` | `bcbfabba2141` / `3ebae921b7a1` | [Denied MAIN and delayed reconnect](research/c1-hdmi-interface-map.md#does-an-initial-main-refusal-move-hdmi-to-sub), six schedules with the saved client completion callback |
+| `python -B build/phase-2/c1-pair-retry-finalize-20261224-001/audit.py` | `7bc538bda466` / `3e02f86c5e98` | [Close with an outstanding retry](research/c1-hdmi-interface-map.md#does-closing-a-stopped-hdmi-sink-retire-its-queued-retry), four sequences through the destructor's proxy finalization call |
+| `python -B build/phase-2/c1-pair-unload-refs-20261224-001/audit.py` | `6fef2fe9b870` / `60c22b0e144f` | [Reference lifetime on HDMI unload](research/c1-hdmi-interface-map.md#when-does-hdmi-unload-drop-the-last-sink-reference), two cases |
+| `python -B build/phase-2/c1-pair-glib-quit-20261224-001/audit.py` | `c754926b4cdb` / `efc130126372` | [GLib retry and quit order](research/c1-hdmi-interface-map.md#can-a-ready-retry-run-before-worker-shutdown), six clock positions |
+| `python -B build/phase-2/c1-pair-client-finalize-20261224-001/audit.py` | `34c918b55e7d` / `af3682c0b035` | [Client finalization and ownership](research/c1-hdmi-interface-map.md#does-resource-client-finalization-block-new-scaler-requests), three positions |
+| `python -B build/phase-2/c1-pair-join-retry-20261224-001/audit.py` | `3ec678ddc4bf` / `7f5d8d371b52` | [Pending retry at connector join](research/c1-hdmi-interface-map.md#can-a-retry-seize-main-during-sink-destruction), four cases |
+| `python -B build/phase-2/c1-pair-switch-config-20261224-001/audit.py` | `bc03635252c6` / `4281423910d6` | [HDMI switch dispatch](research/c1-hdmi-interface-map.md#does-the-stock-switch-offer-an-hdmi-receiver-alone), eight configurations, four switch branches and pause key |
+| `python -B build/phase-2/c1-pair-play-controller-20261224-001/audit.py` | `5eebbda7cf26` / `3b69e09cd101` | [HDMI controller play](research/c1-hdmi-interface-map.md#can-hdmi-play-start-the-receiver-and-skip-the-sink), open only and explicit receiver selection |
+| `python -B build/phase-2/c1-pair-manager-selection-20261224-001/audit.py` | `7eb46258bd24` / `8653209d9ad8` | [TVRM replies through load and first timing](research/c1-hdmi-interface-map.md#when-does-the-stock-manager-select-the-physical-hdmi-receiver), two fresh grants |
+| `python -B build/phase-2/c1-pair-shared-manager-20261224-001/audit.py` | `7628730b26d6` / `420e3cbf3aeb` | [One manager and driver through play](research/c1-hdmi-interface-map.md#does-one-manager-keep-both-hdmi-receivers-distinct-through-play), both startup orders |
+| `python -B build/phase-2/c1-pair-signal-verdict-20261224-001/audit.py` | `8ed6360ed918` / `9c0832775fdd` | [Signal classification with corrected timing](research/c1-hdmi-interface-map.md#can-the-two-hdmi-plug-ins-accept-independent-1080p60-signals), 26 observations in both orders |
+| `python -B build/phase-2/c1-pair-surviving-receiver-20261224-001/audit.py` | `f1cfbe987ef7` / `67565e3ed390` | [Managed unload and surviving receiver](research/c1-hdmi-interface-map.md#does-unloading-one-hdmi-receiver-restart-the-other), four cases |
+| `python -B build/phase-2/c1-pair-auto-notification-20261224-001/audit.py` | `e9c794600fb0` / `45599560461b` | [Automatic data notifications](research/c1-hdmi-interface-map.md#what-do-the-automatic-callbacks-send-when-hdmi-timing-disappears), two startup orders and one timing loss per order |
+| `python -B build/phase-2/c1-pair-connected-signal-20261224-001/audit.py` | `d55b9f7e1869` / `f92cac14d548` | [Connected signal changes](research/c1-hdmi-interface-map.md#does-a-timing-loss-make-the-connected-worker-reacquire-the-scaler), both startup orders |
+| `python -B build/phase-2/c1-pair-late-signal-20261224-001/audit.py` | `52c4fd4774de` / `e2adc4ea2465` | [Initial timing absent](research/c1-hdmi-interface-map.md#can-one-hdmi-pane-start-while-the-other-waits-for-timing), both startup orders |
+| `python -B build/phase-2/c1-pair-latest-timing-20261224-001/audit.py` | `947f18e9ae0c` / `c556d2909156` | [Pre-foreground timing changes](research/c1-hdmi-interface-map.md#which-timing-survives-when-signals-change-before-foreground), both startup orders |
+| `python -B build/phase-2/c1-pair-app-visibility-20261224-001/audit.py` | `1b72878b7dd6` / `bf75830a758a` | [App lifecycle](research/c1-hdmi-interface-map.md#does-backgrounding-the-app-release-both-hdmi-paths), two subscribers and both startup orders |
+| `python -B build/phase-2/c1-pair-shared-monitor-20261224-001/audit.py` | `e0bce0c29a2c` / `0a8a517401d3` | [Shared caller loss](research/c1-hdmi-interface-map.md#does-losing-one-caller-close-both-hdmi-sessions), both session mappings |
+| `python -B build/phase-2/c1-pair-busy-monitor-20261224-001/audit.py` | `50fe5175b650` / `1f36c2e222a4` | [One busy session](research/c1-hdmi-interface-map.md#does-a-busy-hdmi-session-delay-the-other-close), both mappings |
+| `python -B build/phase-2/c1-pair-unlock-notification-20261224-001/audit.py` | `fb37e9fc0bfc` / `8e40823945fd` | [Deferred close after switch reply](research/c1-hdmi-interface-map.md#does-the-switch-reply-trigger-the-deferred-hdmi-close), four cases |
+| `python -B build/phase-2/c1-pair-switch-completion-20261224-001/audit.py` | `cdba67f8fe5f` / `0ef43c213a65` | [Switch timeout and completion](research/c1-hdmi-interface-map.md#what-bounds-the-wait-for-a-missing-hdmi-switch-reply), saved configuration and control |
+| `python -B build/phase-2/c1-pair-session-open-20261224-001/audit.py` | `12a8ae980218` / `8b0b3c9725dc` | [Two pending opens](research/c1-hdmi-interface-map.md#can-one-caller-open-two-separate-hdmi-sessions), same caller and different windows |
+| `python -B build/phase-2/c1-pair-backend-open-20261224-001/audit.py` | `41b635651fde` / `4d2f4d790a20` | [Backend creation arguments](research/c1-hdmi-interface-map.md#do-both-ordinary-requests-reach-hdmi-service-creation-with-separate-keys), same service instance |
+| `python -B build/phase-2/c1-pair-service-records-20261224-001/audit.py` | `d8d8ee6ed58b` / `0c2088951f68` | [Watcher creation and lookup](research/c1-hdmi-interface-map.md#does-each-backend-key-get-its-own-hdmi-watcher), two keys and reuse controls |
+| `python -B build/phase-2/c1-pair-open-roundtrip-20261224-001/audit.py` | `f4db38d7f471` / `9daa1dac94c0` | [DVB and HDMI open replies](research/c1-hdmi-interface-map.md#do-both-generated-opens-preserve-the-window-and-pipeline-mapping), one app with two windows |
+| `python -B build/phase-2/c1-pair-switch-binding-20261224-001/audit.py` | `ae1b46763ef4` / `0f37caa96bc7` | [Pending switch requests](research/c1-hdmi-interface-map.md#do-the-two-switch-requests-reach-their-own-hdmi-watchers), both port assignments |
+| `python -B build/phase-2/c1-pair-watcher-load-20261224-001/audit.py` | `bf9b4889ca9d` / `11992f9e62af` | [Watcher load payloads](research/c1-hdmi-interface-map.md#what-does-each-hdmi-watcher-send-to-its-pipeline), both assignments |
+| `python -B build/phase-2/c1-pair-watcher-sink-20261224-001/audit.py` | `a44feccd1852` / `346857ab285e` | [Generated watcher data at the proxy](research/c1-hdmi-interface-map.md#do-the-watcher-window-identifiers-survive-into-the-video-connector), both assignments |
+| `python -B build/phase-2/c1-pair-manager-entry-20261224-001/audit.py` | `ea34659d676d` / `7e42ca2caafc` | [Watcher through manager entry](research/c1-hdmi-interface-map.md#does-the-real-manager-entry-keep-both-generated-hdmi-requests-separate), both assignments in two guests |
+| `python -B build/phase-2/c1-pair-tvrm-messages-20261224-001/audit.py` | `d73d65c53f2c` / `17b4d90daccf` | [TVRM client messages](research/c1-hdmi-interface-map.md#which-window-does-the-receiver-resource-manager-see), two startup orders |
+| `python -B build/phase-2/c1-pair-reserved-window-20261224-001/audit.py` | `10954ebbee0f` / `7ed87981c987` | [Shared TVRM window](research/c1-hdmi-interface-map.md#does-sharing-the-reserved-window-replace-the-first-receiver), both orders and observer settings |
+| `python -B build/phase-2/c1-pair-latest-watch-20261224-001/audit.py` | `c368e44b8a20` / `06a6bbe975b4` | [TVRM latest watch entry](research/c1-hdmi-interface-map.md#does-the-latest-watch-selection-displace-a-receiver), two startup orders |
+| `python -B build/phase-2/c1-pair-owner-loss-20261224-001/audit.py` | `651243cb3f36` / `3ca12cdc1765` | [Paired receiver client loss](research/c1-hdmi-interface-map.md#which-owner-loss-releases-both-hdmi-receivers), six cases |
+| `python -B build/phase-2/c1-pair-tvrm-sender-20261224-001/audit.py` | `e827daaf6de1` / `662e613af442` | [Shared TVRM sender](research/c1-hdmi-interface-map.md#do-both-hdmi-pipelines-use-the-same-tvrm-sender), both orders and six outbound calls per order |
+| `python -B build/phase-2/c1-pair-second-denied-20261224-001/audit.py` | `e3529856cf36` / `f07d43d5dbe9` | [Failed second receiver load](research/c1-hdmi-interface-map.md#does-a-failed-second-receiver-load-interrupt-the-first-signal), both orders |
+| `python -B build/phase-2/c1-pair-retry-grant-20261224-001/audit.py` | `62831f12853a` / `54dde1d3e178` | [Retry after receiver refusal](research/c1-hdmi-interface-map.md#can-the-failed-pipeline-accept-a-second-receiver-request), both startup orders |
+| `python -B build/phase-2/c1-pair-watcher-retry-20261224-001/audit.py` | `08baf051b8ae` / `7e0e07ce7a16` | [Watcher retry after a load error](research/c1-hdmi-interface-map.md#does-a-new-switch-retry-the-same-watcher-after-a-load-error), both assignments |
+| `python -B build/phase-2/c1-pair-still-control-20261224-001/audit.py` | `b55c577ecd55` / `1fa636b8fc5f` | [Still control dispatch](research/c1-hdmi-interface-map.md#can-the-still-capture-command-return-a-secondary-frame), two payloads |
+| `python -B build/phase-2/c1-pair-source-without-sink-20261224-001/audit.py` | `1afd2d9ad2ba` / `eb3ed8e86cbd` | [Missing HDMI 1 sink in simulation](research/c1-hdmi-interface-map.md#can-hdmi-1-keep-sampling-timing-if-its-video-sink-is-missing), both startup orders |
+| `python -B build/phase-2/c1-pair-ready-stop-20261224-001/audit.py` | `0764808e5d53` / `e9c5fbf40372` | [Ready transition](research/c1-hdmi-interface-map.md#can-the-hdmi-ready-transition-stop-the-display-element-alone), both startup orders |
+| `python -B build/phase-2/c1-pair-watcher-pause-20261224-001/audit.py` | `99422c9069a3` / `5c94d41fafe6` | [Watcher play and pause fields](research/c1-hdmi-interface-map.md#does-watcher-pause-preserve-hdmi-1-timing), both orders |
+| `python -B build/phase-2/c1-pair-window-event-20261224-001/audit.py` | `96cd7767b768` / `4fd3fb7e7e0b` | [Window event and scaler ownership](research/c1-hdmi-interface-map.md#can-a-window-size-event-release-the-hdmi-1-scaler), both orders |
+| `python -B build/phase-2/c1-pair-policy-timing-20261224-001/audit.py` | `593bdfbcfdcd` / `0783ba6409fe` | [MAIN transfer with both HDMI elements](research/c1-hdmi-interface-map.md#does-the-receiver-losing-main-still-report-fresh-timing), both orders |
+| `python -B build/phase-2/c1-pair-late-role-20261224-001/audit.py` | `e0e3173c7a34` / `2c39df7fc138` | [Secondary role after MAIN transfer](research/c1-hdmi-interface-map.md#can-the-displaced-pane-use-a-late-secondary-role), both orders |
+| `python -B build/phase-2/c1-pair-late-display-20261224-001/audit.py` | `3e6b6edc9222` / `16bcb3a37968` | [Reused video context after transfer](research/c1-hdmi-interface-map.md#does-video-output-reuse-the-old-window-on-sub0), four cases |
+| `python -B build/phase-2/c1-pair-transfer-unload-20261224-001/audit.py` | `4de9ef21c58a` / `66da118af593` | [Transfer then unload either pane](research/c1-hdmi-interface-map.md#which-scaler-does-unload-release-after-the-transfer), four cases |
+| `python -B build/phase-2/c1-pair-connected-move-20261224-001/audit.py` | `7640ecdb8f91` / `133bca6c2919` | [Connected move before starting peer](research/c1-hdmi-interface-map.md#can-a-connected-hdmi-child-move-off-main-before-its-peer-starts), both orders |
+| `python -B build/phase-2/c1-pair-worker-exit-20261224-001/audit.py` | `c5632de0e332` / `8694eff2cca9` | [Timing worker completion and expiry](research/c1-hdmi-interface-map.md#does-receiver-close-require-a-completed-timing-worker), four cases |
+| `python -B build/phase-2/c1-pair-displaced-pause-20261224-001/audit.py` | `5d02df093dd2` / `3d86b84cd4ef` | [Pause and complete the displaced worker](research/c1-hdmi-interface-map.md#can-the-displaced-pane-stay-selected-after-a-completed-pause), both orders |
+| `python -B build/phase-2/c1-pair-stop-dispatch-20261224-001/audit.py` | `f89137441438` / `530115bf6e42` | [UTP stop and pause through provider dispatch](research/c1-hdmi-interface-map.md#does-the-utp-provider-translate-stop-into-pause), both assignments |
+| `python -B build/phase-2/c1-pair-stop-close-20261224-001/audit.py` | `db2a2148abea` / `847799f8887d` | [Stop result and close to original watcher](research/c1-hdmi-interface-map.md#can-close-reach-the-hdmi-watcher-after-a-negative-stop-reply), both assignments |
+| `python -B build/phase-2/c1-pair-pending-stop-20261224-001/audit.py` | `0bdb77e3b201` / `b7767ea224a2` | [Pending stop and direct peer close](research/c1-hdmi-interface-map.md#can-a-pending-stop-prevent-close-from-reaching-hdmi), both assignments |
+| `python -B build/phase-2/c1-pair-final-reference-20261224-001/audit.py` | `ff02be03fcba` / `c25d0f7845e4` | [Direct close without retaining the sink](research/c1-hdmi-interface-map.md#does-final-sink-destruction-release-the-scaler-before-the-receiver), four cases |
+| `python -B build/phase-2/c1-pair-client-destroy-20261224-001/audit.py` | `1036160b546e` / `2495548e1420` | [Resource client destruction after release](research/c1-hdmi-interface-map.md#does-the-video-resource-destructor-retry-a-lost-release), eight cases |
+| `python -B build/phase-2/c1-vtm-dump-location-20261224-001/audit.py` | `d038f779f086` / `a0968c9226dd` | [Dump location at startup](research/c1-hdmi-interface-map.md#can-the-stock-dump-location-select-hdmi-1-at-startup), six refusals, eight selections and two controls |
+| `python -B build/phase-2/c1-vtm-live-location-20261224-001/audit.py` | `2dcc2f3383be` / `6f2f878e67bc` | [Late dump location](research/c1-hdmi-interface-map.md#can-a-later-dump-location-update-switch-ipp3-to-cvi2), eight updates and two controls |
+| `python -B build/phase-2/c1-quad-index-20261224-001/audit.py` | `faccfb7ed631` / `0fa924c4c250` | [QUAD frame indices](research/c1-hdmi-interface-map.md#does-quad-device-1-track-the-ipp1-buffer-index), four marker controls and four writer comparisons |
+| `python -B build/phase-2/c1-quad-properties-20261224-001/audit.py` | `300993b95796` / `c8bc60b76a69` | [QUAD frame properties](research/c1-hdmi-interface-map.md#does-quad-device-1-return-the-ipp1-buffer-pairs), marker and timeout controls and four writer comparisons |
+| `python -B build/phase-2/c1-quad-wait-20261224-001/audit.py` | `980e65a6641e` / `9018af3acd19` | [QUAD wait with and without a wake](research/c1-hdmi-interface-map.md#does-a-successful-quad-wait-prove-a-frame-arrived), four cases |
+| `python -B build/phase-2/c1-quad-wake-20261224-001/audit.py` | `adceaae91a75` / `1a2bd0a557d8` | [QUAD interrupt routing](research/c1-hdmi-interface-map.md#does-the-o20-interrupt-wake-quad-device-1), 36 cases |
+| `python -B build/phase-2/c1-vt-frame-origin-20261224-001/audit.py` | `687ea2cd60fd` / `57a2252110af` | [VT source queue](research/c1-hdmi-interface-map.md#which-writer-completes-buffers-in-the-vt-source-queue), four cases with 48 completed indices |
+| `python -B build/phase-2/c1-vt-display-queue-20261224-001/audit.py` | `db16e30b6eb5` / `b37bc9f91534` | [VT display queue](research/c1-hdmi-interface-map.md#does-display-feedback-complete-an-ipp1-buffer), four cases with duplicate suppression |
+| `python -B build/phase-2/c1-vt-cvi3-transfer-20261224-001/audit.py` | `803dc69f62c0` / `cea09648b45d` | [CVI3 during MAIN replacement](research/c1-hdmi-interface-map.md#can-cvi3-keep-the-first-hdmi-selection-when-main-changes), four cases |
+| `python -B build/phase-2/c1-vt-hdmi-flags-20261224-002/audit.py` | `6a9db2ee9420` / `e5b9b08aefa9` | [MAIN flags](research/c1-hdmi-interface-map.md#does-1080p-hdmi-request-cvi3-automatically), two ports and two VT starts per port |
+| `python -B build/phase-2/c1-vt-cvi3-clock-20261224-001/audit.py` | `76a3d60a5aea` / `764f8acac22c` | [CVI3 data and clock](research/c1-hdmi-interface-map.md#does-the-cvi3-clock-stay-with-the-first-jack), eight comparisons |
+| `python -B build/phase-2/c1-gps-lock-20261224-001/audit.py` | `62c4de66f528` / `1726dc241ab5` | [GPS lock](research/c1-hdmi-interface-map.md#can-a-gps-lock-hold-an-ipp1-frame), four cases |
+| `python -B build/phase-2/c1-gps-input-20261224-001/audit.py` | `ba4288250762` / `021610db0974` | [GPS input](research/c1-hdmi-interface-map.md#where-does-the-gps-manager-get-its-frame-addresses), twelve cases and HDMI row controls |
+| `python -B build/phase-2/c1-gps-kernel-start-20261224-001/audit.py` | `7a8a62ff8e00` / `58c30bf7a23b` | [GPS kernel starts](research/c1-hdmi-interface-map.md#do-normal-gps-starts-change-the-input-record-source), eight selections in both orders |
+| `python -B build/phase-2/c1-vdec-gps-ring-20261224-001/audit.py` | `81f64359e694` / `5b2b49ea8703` | [Decoder display ring](research/c1-hdmi-interface-map.md#does-the-decoder-publish-a-matching-gps-ring), 65 writes, five direct controls and six paired checks |
+| `python -B build/phase-2/c1-vdec-gps-caller-20261224-001/audit.py` | `397e2fb3a4fa` / `2c8e57d7fb6c` | [Display frame caller](research/c1-hdmi-interface-map.md#which-caller-supplies-the-decoder-ring-pair), 36 combinations |
+| `python -B build/phase-2/c1-vdec-vo-input-20261224-001/audit.py` | `191cd7ab1344` / `c07d2848043d` | [Picture submission](research/c1-hdmi-interface-map.md#can-write_picture-acquire-an-hdmi-frame), twelve marker controls |
+| `python -B build/phase-2/c1-vdec-read-event-20261224-001/audit.py` | `3248fda34a0f` / `70090d23f6f9` | [Decoder read notification](research/c1-hdmi-interface-map.md#does-the-decoder-report-read-completion-for-channel-3), 64 masks and 18 delivery cases |
+| `python -B build/phase-2/c1-vdec-ack-source-20261224-001/audit.py` | `5e80faa4dffc` / `5c0cdf73497a` | [Decoder ACK sender](research/c1-hdmi-interface-map.md#does-either-hdmi-row-send-the-decoder-read-event), two HDMI orders with decoder and GPS controls |
+| `python -B build/phase-2/c1-lne-input-20261224-001/audit.py` | `d573bdda591c` / `f9d5461b97d9` | [LNE queue and scheduler](research/c1-hdmi-interface-map.md#does-the-lne-scheduler-take-an-ipp1-frame), 16 cases |
+| `python -B build/phase-2/c1-lne-input-owner-20261224-001/audit.py` | `e16b7d55dce4` / `191aac8ad357` | [LNE input origin](research/c1-hdmi-interface-map.md#who-fills-the-lne-input-buffer), four cases |
+| `python -B build/phase-2/c1-cvi-sub-freeze-20261224-001/audit.py` | `5d87e5d07046` / `2a6a27a10dce` | [CVI and sub-scaler freeze](research/c1-hdmi-interface-map.md#can-the-cvi-or-sub-scaler-freeze-hold-ipp1), eight requests and four controls |
+| `python -B build/phase-2/c1-pe-pixel-origin-20261224-001/audit.py` | `b385e4c461e5` / `e850ca647fb2` | [Picture enhancement readout](research/c1-hdmi-interface-map.md#can-the-picture-enhancement-reader-isolate-cvi2), 23 selections |
+| `python -B build/phase-2/c1-ipp1-pool-refs-20261224-001/audit.py` | `18b9c24d05f1` / `f2f07bf02f27` | [IPP1 pool references](research/c1-hdmi-interface-map.md#how-does-the-writer-find-the-secondary-pool), two jack orders and six field controls |
+| `python -B build/phase-2/c1-ipp1-wait-status-20261224-001/audit.py` | `82bf4575f135` / `6f8375d3f1bf` | [IPP1 wait status](research/c1-hdmi-interface-map.md#does-the-ipp1-wait-callback-mark-a-finished-frame), 16 cases |
+| `python -B build/phase-2/c1-ipp1-slot-order-20261224-001/audit.py` | `8105b9dd5d50` / `e63cb28b896f` | [IPP1 slot order](research/c1-hdmi-interface-map.md#does-the-ipp1-slot-history-prove-a-frame-finished), two startup sequences and six final updates |
+| `python -B build/phase-2/c1-ipp1-getter-callers-20261224-001/audit.py` | `05c80aab11bd` / `59b12bd389b2` | [IPP1 getter callers](research/c1-hdmi-interface-map.md#do-the-ipp1-address-getters-have-another-direct-caller), direct calls and aligned pointers |
+| `python -B build/phase-2/c1-sre-layout-switch-20261224-001/audit.py` | `46514c176cbd` / `14dc7be0e472` | [SRE and GSC1 transition](research/c1-hdmi-interface-map.md#can-a-previous-layout-keep-feeding-gsc1), eight schedules plus register identity controls |
+| `python -B build/phase-2/c1-writer-join-main-20261224-001/audit.py` | `6725990eca86` / `4544c32c83ec` | [Clean writer join](research/c1-hdmi-interface-map.md#does-a-clean-writer-join-disturb-main), two jack orders against MAIN-only controls |
+| `python -B build/phase-2/c1-layout-callers-20261224-001/audit.py` | `841731f358b4` / `59da52ecf4b1` | [Layout caller search](research/c1-hdmi-interface-map.md#who-requests-the-quad-and-triple-layouts-on-the-c1), 41 distinct ARM32 inputs |
+| `python -B build/phase-2/c1-layout-return-20261224-001/audit.py` | `daf8fea18f62` / `24b929fc8457` | [Quad mode result](research/c1-hdmi-interface-map.md#does-quad-mode-success-confirm-the-whole-request), 12 cases |
+| `python -B build/phase-2/c1-layout-off-20261224-001/audit.py` | `25489de21134` / `dd9954dc7a5f` | [Partial layout shutdown](research/c1-hdmi-interface-map.md#which-layout-command-stops-ipp1-updates), ten cases |
+| `python -B build/phase-2/c1-de-layout-close-20261224-001/audit.py` | `f6aa42e29dff` / `15590dff554e` | [Display engine close](research/c1-hdmi-interface-map.md#does-closing-the-display-engine-file-clear-the-writer), eight cases |
+| `python -B build/phase-2/c1-multi-source-input-20261224-001/audit.py` | `06ed41880409` / `e5ea58d1b9ee` | [Multi-window selectors](research/c1-hdmi-interface-map.md#does-the-multi-window-source-selector-route-a-second-hdmi-jack), eight kernel and sixteen firmware cases |
+| `python -B build/phase-2/c1-layout-kernel-requests-20261224-001/audit.py` | `202dc8323076` / `434a42f69524` | [Kernel mode wrappers](research/c1-hdmi-interface-map.md#can-the-kernel-quad-or-vsc-wrapper-start-the-independent-writer), three quad and 63 VSC cases |
+| `python -B build/phase-2/c1-ipp1-close-order-20261224-001/audit.py` | `c7c874150d55` / `673507de52a4` | [IPP1 close order](research/c1-hdmi-interface-map.md#does-ipp1-close-check-picture-end-before-clearing-the-pool), eight cases |
+| `python -B build/phase-2/c1-ipp1-end-gap-20261224-001/audit.py` | `0c96bf71dad9` / `d579a998bdb6` | [IPP1 end across restart](research/c1-hdmi-interface-map.md#can-a-late-ipp1-end-event-identify-a-retired-frame), 12 cases |
+| `python -B build/phase-2/c1-pe-layout-20261224-001/audit.py` | `24a5bc906c51` / `dd75d650ae52` | [Adapter picture update](research/c1-hdmi-interface-map.md#does-the-adapter-send-a-picture-update-in-quad-mode), 12 cases |
+| `python -B build/phase-2/c1-layout-kernel-state-20261224-001/audit.py` | `d1bd09bb68cf` / `1fdcb9ca87f5` | [Layout readbacks](research/c1-hdmi-interface-map.md#can-the-layout-getters-confirm-shutdown), 60 sequences |
+| `python -B build/phase-2/c1-layout-source-retention-20261224-001/audit.py` | `f88118b7474f` / `71877d21970e` | [PiP after incomplete stop](research/c1-hdmi-interface-map.md#can-a-later-pip-request-display-the-previous-writer), 12 branches |
+| `python -B build/phase-2/c1-layout-source-change-20261224-001/audit.py` | `dac7f1cb4951` / `366fbe42ac07` | [Source change order](research/c1-hdmi-interface-map.md#can-a-previous-address-reach-gsc1-after-source-selection), ten branches |
+| `python -B build/phase-2/c1-input-pulse-routing-20261224-001/audit.py` | `0bbeaf201b84` / `0ce6fcd9dd79` | [Input routing startup](research/c1-hdmi-interface-map.md#does-startup-select-distinct-interrupt-pulse-sources), four option patterns and both HDMI orders |
+| `python -B build/phase-2/c1-sync-options-20261224-001/audit.py` | `d8bbc720a5e3` / `0e6dbac9e0c1` | [Sync options](research/c1-hdmi-interface-map.md#can-hdmi-setup-override-the-independent-sync-selections), startup, 21 controls and two sessions |
+| `python -B build/phase-2/c1-hdmi-clock-drift-20261224-001/audit.py` | `2a268bb6c9ea` / `f24dfbb6baa2` | [Fractional clock drift](research/c1-hdmi-interface-map.md#can-the-clean-writer-stay-independent-as-the-clocks-drift), two 17-second comparisons |
+| `python -B build/phase-2/c1-clock-rate-cache-20261224-001/audit.py` | `6e4ecca5d7fc` / `2eaa855b0910` | [Clock cache](research/c1-hdmi-interface-map.md#does-a-small-clock-change-refresh-both-format-messages), both rate assignments |
+| `python -B build/phase-2/c1-live-rate-fields-20261224-001/audit.py` | `e59444abced7` / `a682e86918ef` | [Rate field controls](research/c1-hdmi-interface-map.md#do-the-writers-follow-a-clock-change-without-a-new-format), four comparisons with retained messages |
+| `python -B build/phase-2/c1-input-detection-20261224-001/audit.py` | `c73c39e58e0e` / `c5d082a73a8d` | [CVI signal detection](research/c1-hdmi-interface-map.md#which-signal-bits-let-hdmi-1-start-writing), 32 combinations |
+| `python -B build/phase-2/c1-input-detector-owners-20261224-001/audit.py` | `5f610ca2f026` / `a8dd75cbed2f` | [Detector setup](research/c1-hdmi-interface-map.md#does-the-c1-driver-enable-cvi2-signal-detection), kernel and image A references |
+| `python -B build/phase-2/c1-input-table-20261224-001/audit.py` | `be728485c1c1` / `eac3b496a3a4` | [Second CVI table](research/c1-hdmi-interface-map.md#does-the-second-cvi-table-set-the-enable), nine CVI2 references |
+| `python -B build/phase-2/c1-input-counter-recovery-20261224-001/audit.py` | `d78e570f93e0` / `34a7803e59e2` | [Counter recovery](research/c1-hdmi-interface-map.md#can-hdmi-1-resume-writing-without-another-format-message), nine intervals after a single join |
+| `python -B build/phase-2/c1-input-gap-stop-20261224-001/audit.py` | `c48019106bd9` / `74700ee20f24` | [Stalled versus closed](research/c1-hdmi-interface-map.md#can-a-temporary-stall-look-like-a-closed-writer), five stop sequences during counter loss |
+| `python -B build/phase-2/c1-input-debug-status-20261224-001/audit.py` | `c89357439fbb` / `cfd2a3d901ff` | [Debug getter](research/c1-hdmi-interface-map.md#does-the-debug-getter-expose-the-writer-mask), nine kernel calls and image A load candidates |
+| `python -B build/phase-2/c1-input-host-status-20261224-001/audit.py` | `2cb96c6e30c7` / `ca7ba0dacb9b` | [Host error reporting](research/c1-hdmi-interface-map.md#can-kernel-error-reporting-identify-a-stalled-hdmi-1-writer), three display states and one MAIN control |
+| `python -B build/phase-2/c1-input-status-collision-20261224-001/audit.py` | `1e40f99f90a9` / `6b9e74ca9330` | [Status ambiguity](research/c1-hdmi-interface-map.md#can-the-full-mute-and-firmware-readings-confirm-a-stop), eight partial stop combinations |
+| `python -B build/phase-2/c1-input-source-sync-20261224-001/audit.py` | `a65e863a4416` / `5a88e465129b` | [Source sync](research/c1-hdmi-interface-map.md#does-source-sync-deliver-an-ipp1-frame), two registrations and six callback runs |
+| `python -B build/phase-2/c1-input-dma-event-20261224-001/audit.py` | `198b9d38fa4d` / `9f854c827774` | [MCU DMA wake](research/c1-hdmi-interface-map.md#what-does-the-mcu-dma-notification-acknowledge), interrupt and no-interrupt controls |
+| `python -B build/phase-2/c1-input-command-order-20261224-001/audit.py` | `a9a4234f196e` / `651c50a4ae0f` | [Stop notification order](research/c1-hdmi-interface-map.md#does-the-mcu-acknowledge-a-stop-after-processing-it), 12 packet deliveries |
+| `python -B build/phase-2/c1-input-followup-reply-20261224-001/audit.py` | `fa9e7f95bec0` / `57ac0c00f4ba` | [Overlapping requests](research/c1-hdmi-interface-map.md#can-a-window-reply-follow-a-stop-already-in-progress), six stop and reply sequences |
+| `python -B build/phase-2/c1-input-reply-order-20261224-001/audit.py` | `774f45cef306` / `6e5603e05b53` | [Reply matching](research/c1-hdmi-interface-map.md#how-does-the-kernel-select-a-queued-window-reply), four queue sequences |
+| `python -B build/phase-2/c1-input-stop-during-wait-20261224-001/audit.py` | `0fc998cbae8b` / `614d9a12f94d` | [Stop during a wait](research/c1-hdmi-interface-map.md#what-if-the-stop-arrives-inside-the-ipp1-picture-wait), 32 timing cases |
+| `python -B build/phase-2/c1-input-wait-scheduler-20261224-001/audit.py` | `e3b4e1a15746` / `861cbc75ca2e` | [Wait scheduling](research/c1-hdmi-interface-map.md#can-the-scheduler-select-the-command-loop-inside-the-wait), 24 ready-state and command combinations |
+| `python -B build/phase-2/c1-input-window-before-timeout-20261224-001/audit.py` | `9b37b2241462` / `fda5e5d367ec` | [Reply before timeout](research/c1-hdmi-interface-map.md#can-a-complete-window-reply-precede-the-last-ipp1-writes), 12 two-command schedules |
+
+For stages 246–294, the private offline scripts above reproduced their
+saved results. `npm.cmd --offline run lint` and `git diff --check` passed.
+The [decoder file read](device-tests/c1-journal.md#decoder-file-for-the-gps-trace)
+was separate. No app build, package change or picture trial.
+
+The [paired filter](../scripts/c1-hdmi-pair-activity.awk) has LF SHA-256
+`bf34500f2c45e247163fbec855c8a96e241b823e20751e14e4987f9f2c4e71cf`.
+`npm.cmd --offline run test:hdmi-evidence` passed 32/32 including
+[port order, link changes, cancellation and closure](../tests/host/hdmi-receiver-decoder.test.cjs).
+The Windows sandbox could not load Git's AWK runtime (error 623).
+The paired replay and the suite passed outside it. No device connection.
+
+### C1 SUB0 handoff replay
+
+**Private offline replay, 2026-12-22.** From the repository root, the
+following commands reproduced the [waiting client results](research/c1-hdmi-interface-map.md#does-firmware-block-a-new-sub0-owner-after-client-loss)
+byte for byte.
+
+~~~powershell
+$handoff = 'build/phase-2/c1-sub0-handoff-20261221-001'
+python -B "$handoff/service.py" 0 1
+python -B "$handoff/service.py" 3 1
+python -B "$handoff/service.py" 0 0
+python -B "$handoff/handoff.py"
+~~~
+
+Arguments select the hardware port and simulated reset failure.
+`service.py` (`7ac302153413`) continues the pinned [admission fixture](#sub0-admission-replay)
+past the old stop. Its receipt SHA-256 prefixes in command order are
+`39265277ee43`, `628da799c147`, `9cb3e39a333c`. The guest models
+the waiting client's connect request and mailbox returns.
+`handoff.py` (`d37b211799fc`) consumes those receipts with the
+[ownership fixture](#c1-sub0-ownership-replay), removing image B's two
+stop addresses from the image A interpreter. Twelve cases covered
+three starting positions, three command sequences and a zero-region
+control. The guest suppresses the fixture's automatic completion
+interrupt during the handoff updates. Receipt `f406c53399d9`.
+All receipts used exclusive creation with `--record`. No app build,
+TV access or physical input change.
+
+### C1 SUB0 pool replay
+
+**Private offline replay, 2026-12-21.** From the repository root,
+`python -B build/phase-2/c1-sub0-pool-20261221-001/pool.py`
+reproduced the [pool findings](research/c1-hdmi-interface-map.md#can-sub0-have-a-permanent-exclusive-pool)
+byte for byte. SHA-256 prefixes are `ea35eca1f44a` for the script
+and `573428e7d658` for the exclusive `--record` receipt. The replay
+pins the kernel and symbol index and imports the pinned buffer fixture.
+Three boot cases cover successful and failed modeled HMA calls.
+Eight firmware allocator calls compare the saved default layout with
+the kernel-generated tag. Existing SUB0 descriptors remain populated
+during each second allocation. Firmware memory, input and scheduling
+use the previous guest model. No TV access, build or deployment.
+
+### C1 SUB0 ownership replay
+
+**Private offline replay, 2026-12-21.** From the repository root,
+`python -B build/phase-2/c1-sub0-kernel-ownership-20261221-001/ownership.py`
+reproduced the [ownership results](research/c1-hdmi-interface-map.md#can-the-kernel-own-sub0-until-reuse-is-safe)
+byte for byte. SHA-256 prefixes are `936a7dbfffe8` for the script and
+`c1c7ca248f5c` for the receipt created once with `--record`.
+Four ARM64 file release cases used the saved kernel and symbol index
+from the [trace audit](#sub0-trace-audit). Six independent reopen
+schedules and three continuous controls used the [buffer replay](#sub0-buffer-replay)
+with image A's own layout initializer. The original fixture served as
+an address validation control. No app build, device or live IPC.
+
+### G4 HDMI cleanup
+
+**Private offline replay, 2026-12-21.** From the repository root,
+`python -B build/phase-2/g4-hdmi-cleanup-20261221-001/cleanup.py`
+reproduced the [G4 results](research/c1-hdmi-interface-map.md#can-the-c1-reuse-g4-hdmi-cleanup)
+byte for byte. SHA-256 prefixes are `844a48ac49e5` for the script
+and `1727636e11a0` for the receipt created once with `--record`.
+Keep the original G4 03.11.20 extraction and private inputs. The G4
+`etc/umediaserver/umediaserver_resource_config.txt:289–299`
+(`d52ad3c5d123`) lists one SUB_SCALER and one SUB_SCALER2. We supplied
+one SUB_SCALER[0] for the nonempty video case. The C1 has a different
+allocation.
+
+Nine cases used Unicorn ARM guests with modeled objects, matching
+event, status, locks, logging, GLib scheduling, containers, data copies,
+JSON and display transport. The loss case supplies the registered
+callback and connection lookup. The server and video cases stop at
+the release calls. No live IPC, TV access or application build.
+
+### SUB0 trace audit
+
+**Private offline audit, 2026-12-21.** From the repository root,
+`python -B build/phase-2/c1-sub0-transactions-20261221-001/audit.py`
+reproduced the [trace inventory and direct branch checks](research/c1-hdmi-interface-map.md#do-we-have-a-gsc1-transaction-trace)
+byte for byte. SHA-256 prefixes are `c53654e42b78` for the script,
+`2689dd9911bc` for the exclusive `--record` receipt and `5c457fdffebe`
+for the kernel symbol index. The receipt pins the 120,978,134 bytes
+of selected records by path and content hashes. Scope covered saved
+logs, reports, text, binary and extensionless candidates in the two
+phase folders, reports and workspace attachments. It excluded G4,
+dependencies and executable images. The kernel was checked separately.
+No live tracing, package or application build.
+
+### SUB0 flush replay
+
+**Private offline replay, 2026-12-21.** From the repository root,
+`python -B build/phase-2/c1-sub0-flush-20261221-001/flush.py`
+reproduced the [flush results](research/c1-hdmi-interface-map.md#does-a-frame-buffer-flush-retire-sub0)
+byte for byte. SHA-256 prefixes are `31ab7b0328f5` for the script and
+`8c533554be2e` for `results.json`, created once with `--record`.
+The guest checks firmware accesses and address selection. It simulates
+no memory transfers by the display hardware. No TV access or build.
+
+### SUB0 reader checks
+
+**Private offline replay, 2026-12-21.** From the repository root,
+`python -B build/phase-2/c1-sub0-reader-20261221-001/reader.py`
+reproduced [the reader results](research/c1-hdmi-interface-map.md#can-gsc1-confirm-the-last-sub0-read)
+byte for byte. The original invocation with `--record` created
+`results.json` exclusively. Preserve that file. SHA-256 prefixes
+are `303253cf538c` for the script and `1173109d18b9` for the receipt.
+
+Seven O20 monitor cases exercised the saved kernel formatter with
+modeled chip identity, initialization, wait, mappings, output and
+counter samples. Four image A cases seeded both read controls and
+masked GSC1 END. Five interrupt cases per processor image supplied
+status, mask and mode flags. All 21 passed. No device I/O, monitor
+activation, application change or package build.
+
 ### SUB0 buffer replay
 
 **Private offline checks, 2026-12-20.** [Results and image A offsets](research/c1-hdmi-interface-map.md#sub0-buffer-use-and-close).
@@ -471,6 +853,50 @@ TV access or playback.
 
 ### Direct picture lab
 
+#### Direct cleanup checks
+
+**Offline only, 2026-12-21.** [Split holder results and timing](research/c1-hdmi-interface-map.md#can-two-holders-protect-sub0).
+Use the [host and ARM configure commands](#hdmi-1-on-sub0) with the
+directory below. The saved ABI receipt is exclusive. Use a fresh build
+directory for a new ABI check. Keep the private inputs and receipts.
+
+~~~powershell
+$probe = 'build/phase-2/c1-sub0-split-20261221-001'
+wsl.exe -d Ubuntu --exec cmake --build "$probe/host"
+wsl.exe -d Ubuntu --exec ctest --test-dir "$probe/host" --output-on-failure
+wsl.exe -d Ubuntu --exec cmake --build "$probe/arm" --target sub0-picture-lab
+wsl.exe -d Ubuntu --exec python3 -B scripts/verify-hdmi-window-abi.py "$probe/arm/sub0-picture-lab" "$probe/arm"
+python -B "$probe/split.py" split pane1 1
+python -B "$probe/split.py" split pane1 3
+python -B "$probe/split.py" split inset 2
+python -B "$probe/split.py" split inset 3
+python -B "$probe/split.py" reserved pane1 3
+wsl.exe -d Ubuntu --exec python3 -B "$probe/late.py" before
+wsl.exe -d Ubuntu --exec python3 -B "$probe/late.py" after
+~~~
+
+All five allocation receipts matched byte for byte after initial
+`--record`. The timing guest used the [original host adapter](#original-direct-picture-lab)
+with 7.65 s simulated SDL startup and delays of 950 ms for six display
+calls and 460 ms for six media calls during cleanup. Initial timed logs
+used `--save`. The old watchdog interrupted shutdown. The new lab completed
+the cancellation path. Exact elapsed times vary.
+
+All four CTest groups passed. The 59,916-byte ARM build passed ABI checks
+for 120 imports and ten dependencies. `npm.cmd --offline run test:controls`,
+`npm.cmd --offline test`, `npm.cmd --offline run lint` and `git diff --check`
+passed. No packaging, installation or TV test.
+
+| Private artifact | SHA-256 prefix |
+|---|---|
+| `split.py` | `e7b57cc943b0` |
+| `split-pane1-1.json`, `split-pane1-3.json` | `475c46be461b`, `460ff23d3609` |
+| `split-inset-2.json`, `split-inset-3.json`, `reserved-pane1-3.json` | `d01baaed97c9`, `daef3509f2d7`, `a4d64471ffe9` |
+| `late.py`, `before.cpp`, `before.log`, `after.log` | `a34f3228b519`, `39b25dcbc9f7`, `0c12c250b49b`, `29a5255fd45d` |
+| `arm/sub0-picture-lab`, `arm/direct-abi.json` | `c8be67616f86`, `a7bf90dcfd29` |
+
+#### Original direct picture lab
+
 **Offline only, 2026-12-20.** The ARM target `sub0-picture-lab`
 (59,916 bytes, SHA-256 `c5d4df63e7877270d937b037573b57848d4ecc3d98354e04c5bce31b92b3f989`)
 passed direct C1 03.53.45 ABI checks for 120 imports and ten dependencies.
@@ -482,7 +908,7 @@ Use the host and ARM CMake commands [above](#hdmi-1-on-sub0) with
 record. All four CTest groups passed three times, including
 [22 integrated scenarios](../tests/host/hdmi_sub0_test.cpp) using the
 [direct resource fixture](../tests/host/hdmi_sub0_resource_test.cpp).
-The [lab](../native/phase2-hdmi-sub0/main.cpp#L317-L325) has a 14 s work
+The original [lab](../native/phase2-hdmi-sub0/main.cpp#L320-L328) had a 14 s work
 deadline and 22 s process alarm. Its exclusive 2 KiB log contains stages,
 transport outcomes and elapsed times. Exit 0 measures the interval and
 cleanup only. Exit 85 means unresolved display teardown. Exit 86 means
@@ -576,7 +1002,7 @@ wsl -d Ubuntu --exec python3 -B "$probe/audit.py"
   SIGALRM at `rm-open`. All traces were below 2 KiB and redacted.
 - The [direct client](../native/phase2-hdmi-sub0/ls2.h#L215) uses a
   500 ms deadline per exchange, including both acquisition messages
-  together. The [foreground controller](../native/phase2-hdmi-sub0/main.cpp#L267)
+  together. The [foreground controller](../native/phase2-hdmi-sub0/main.cpp#L270)
   limits opt-in to five seconds within a ten-second startup deadline.
   The private phase has a seven-second alarm and public teardown four
   seconds. `resource-0.1.5.log` is exclusive. New exit codes 80 through
