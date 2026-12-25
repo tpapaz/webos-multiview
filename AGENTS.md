@@ -11,17 +11,34 @@ Markdown file per run. Preserve original reports/hashes; archive exceptional
 historical detail and link to it only when needed.
 
 Current direction: **Phase 2 HDMI acquisition/window research**. The defining
-milestone is one physical HDMI picture, then independently live HDMI 1 + HDMI 2.
+milestone is HDMI 1 alone on SUB0, then independently live HDMI 1 + HDMI 4.
+HDMI 1 + HDMI 2 requires later, separate qualification.
 Use Status for exact installed version, current captured grant disposition and
 readiness. Keep this file about contributor rules rather than a second handoff.
 The owner grants standing permission for useful, bounded read-only TV research;
 do not request permission again for each file, passive inspection or new read-only
 evidence scope. Follow `docs/safety.md#standing-read-only-permission` and the
 current plan's operational bounds. Preserve TV operation and critical files.
-Use saved evidence first and follow the current plan's
-[TV readiness rules](docs/device-tests/current-plan.md#tv-readiness) for live work.
+Use saved evidence first. The owner also authorizes bounded unattended testing
+and Home Assistant power control under the current plan's
+[TV readiness rules](docs/device-tests/current-plan.md#tv-readiness).
 Completed tests do not authorize app/HDMI acquisition, policy changes or power
-actions. The current plan owns any proposed active trial.
+actions. The current plan owns any proposed active trial. The owner authorizes
+revising or replacing plans as new evidence and owner instructions warrant.
+Update the current procedure in place, record why a route changed in the
+research history and keep trial permissions and safety limits explicit.
+
+For long-running HDMI work, prefer GPT-6.3 Astra High in Persistent mode when
+selected. Keep the main thread for coordination and delegate all project work,
+including verification, to subagents. Record stopped tasks promptly in the
+[Status handoff](STATUS.md#review-handoff) with the model, short reason, last
+verified result, evidence paths and remaining question. Continue other authorized
+work. For authorized security review, prefer GPT-6.1 Sol High with Daybreak, then
+GPT-6.0 Astra High with Daybreak if available. A helper incompatibility with
+Daybreak permits one retry with GPT-6.1 Sol High and Daybreak where available.
+Never retry safety refusals. Clear resolved handoffs and omit raw prompts and
+private diagnostics. These preferences do not ensure main-chat availability or
+change permissions and safety limits.
 
 Do not repeat activation, mode correction or boot diagnostics as generic preflight.
 IWC setter work is paused; screensaver/Glasshouse work is closed/separate; Phase 1
@@ -35,7 +52,7 @@ Actions (including on push), automatic commit or push.
 
 ## Mission
 
-Build a standalone, root-assisted Homebrew MultiView application for supported LG webOS televisions. MultiView is the foreground app, provides source selection and owns the panes for **two or more independently live sources**. The defining dual-HDMI research milestone is **HDMI 1 + HDMI 2** using the TV's own hardware. HDMI plus the built-in tuner is a separate hardware pairing. Layouts such as split-screen, grid and inset panes are managed inside the app.
+Build a standalone, root-assisted Homebrew MultiView application for supported LG webOS televisions. MultiView is the foreground app, provides source selection and owns the panes for **two or more independently live sources**. The current dual-HDMI target is **HDMI 1 + HDMI 4** using the TV's own hardware, after HDMI 1 alone on SUB0. HDMI 1 + HDMI 2 requires later, separate qualification. HDMI plus the built-in tuner is a separate hardware pairing. Layouts such as split-screen, grid and inset panes are managed inside the app.
 
 ## Evidence and accuracy
 

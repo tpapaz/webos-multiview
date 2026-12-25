@@ -1,6 +1,6 @@
 # Current status
 
-LG OLED55C14LB · firmware 03.53.45 · Phase 2 · 2026-12-24
+LG OLED55C14LB · firmware 03.53.45 · Phase 2 · 2026-12-25
 [Reopening conditions](docs/device-tests/current-plan.md#hdmi-1-alone-on-sub0) · [Milestones](ROADMAP.md#phase-2-route-to-two-pictures) · [Research history](docs/research/c1-hdmi-evidence-ledger.md#research-history) · [Documentation](docs/README.md)
 
 **Phase 2, milestone 2 of 4.** The controls passed. The next physical
@@ -9,19 +9,48 @@ cleanup. The [roadmap](ROADMAP.md#phase-2-route-to-two-pictures) then
 pairs the laptop on HDMI 1 with the PS5 on HDMI 4, targeting 1080p60
 on each. HDMI 1 + HDMI 2 requires separate proof.
 
-**Paused after stage 294. No TV test is ready.** Each HDMI input has
+**Research through stage 311. No picture trial is ready.** Each HDMI input has
 played individually. Both produced [fresh packets](docs/device-tests/c1-journal.md#paired-hdmi-packet-activity)
 during the paired check. We have yet to see two independently moving
 HDMI pictures or a physical HDMI picture on SUB0.
 
 ## One next step
 
-**Resume offline with the IPP1 wake-up check.** Start from the
-[stage 293 scheduler and stage 294 reply trace](docs/research/c1-hdmi-interface-map.md#can-a-complete-window-reply-precede-the-last-ipp1-writes).
-First confirm the next HDMI 1 start wakes the waiting writer in the
-running control. The unfinished check missed that wake even without a
-stop. Resolve that discrepancy before comparing submode off and source
-reset. No TV, laptop signal or PS5 signal is needed.
+**Find a distinct caller the app can use or independent evidence of release.**
+Both launch forms reach the [same C1 InputCommon handler](docs/research/c1-hdmi-interface-map.md#can-inputcommon-assign-a-secondary-hdmi-role-at-launch).
+Neither supplies a secondary HDMI role. The display model requests the
+port switch before forwarding a queued foreground launch. The code
+establishes local call order only. First scaler timing remains unknown.
+
+**Reopening gate.** For [HDMI 1 on SUB0](docs/device-tests/current-plan.md#hdmi-1-alone-on-sub0),
+show how the app delivers the secondary role to its initialized HDMI video
+child before the first scaler request. Match all three SUB units to that
+child with MAIN free and verify bounded cleanup through client loss.
+A separate frame path must preserve HDMI 4 on MAIN, protect a completed
+HDMI 1 frame from reuse until release and bound both writer and reader shutdown.
+
+## Review handoff
+
+**December 25 checkpoint.** Keep project work in helpers and save a concise
+checkpoint here if a helper or parent is interrupted. The earlier helper stopped
+with a security warning; its [player and sender checks](docs/research/c1-hdmi-interface-map.md#does-each-browser-hdmi-player-send-its-own-close)
+are independently complete, with no retry outstanding. The parent GPT-6.3 Astra
+Persistent later saw a model/Daybreak compatibility warning during cleanup review.
+Do not retry the stopped task.
+
+**Verified:** stage 307 and 308 receipts reproduced in
+`build/phase-2/c1-browser-unload-20261225-001/` (`timers.json`, `deadline.json`).
+The app review found no hardware-release claim: acknowledgments never clear
+acquisition uncertainty, and [reports retain `hardwareRelease: unknown`](native/phase2-hdmi-picture/session.cpp#L266).
+
+**Unresolved semantics:** a partial exploratory offline model supplied a negative
+result at the player's response boundary, then UTP returned true for stop. Close
+showed the same only with a modeled exception path. These observations have no
+immutable receipt or independent verification and establish neither normal
+delivery nor a physical result. The existing `duplicate.json` backend outcomes
+and physical-run app flags in
+`build/reports/picture-0.1.12-20261115-001/report-host.jsonl` (lines 12–15 and 19)
+remain separate evidence. A true wrapper reply cannot establish release.
 
 ## HDMI 1 + HDMI 4 findings
 
@@ -32,9 +61,10 @@ reset. No TV, laptop signal or PS5 signal is needed.
 | Managed SUB0 | Both [stock clients](docs/research/c1-hdmi-interface-map.md#do-both-display-requests-follow-their-linked-hdmi-sources) requested MAIN. A [secondary role supplied before render](docs/research/c1-hdmi-interface-map.md#does-a-separate-scaler-prevent-a-late-hdmi-start) worked in simulation. An app-permitted way to set that role and verified cleanup remain missing. |
 | Direct SUB0 | Keep the lab unpackaged. A [system owner](docs/research/c1-hdmi-interface-map.md#can-a-system-service-protect-sub0) must protect all three units through client loss until [new reads are blocked and outstanding reads finish](docs/device-tests/current-plan.md#sub0-reader-shutdown). |
 
-**Skip completed work.** Leave paired packet checks, layout variations,
-address polling, timed retries and [closed capture routes](docs/device-tests/current-plan.md#separate-capture-candidate)
-alone. See the [decision history](docs/research/c1-hdmi-evidence-ledger.md#research-history)
+**Skip completed work.** Do not repeat the InputCommon lookups or vary that
+app's launch parameters. Skip paired packet checks, layout variations,
+address polling, timed retries and [closed capture routes](docs/device-tests/current-plan.md#separate-capture-candidate).
+See the [decision history](docs/research/c1-hdmi-evidence-ledger.md#research-history)
 for route changes and the [offline checks](docs/build.md#c1-dual-processing-replays)
 for scripts and receipt hashes.
 
@@ -55,9 +85,9 @@ not establish a route to the HDMI video child.
 
 ## C1 trial readiness
 
-**No active TV trial is ready.** These are the last recorded installations
-and observations. The [two dependency reads](docs/device-tests/c1-journal.md#encoder-and-video-adapter-reads)
-completed. Home Assistant last reported the C1 off. No picture trial ran.
+**No active trial is scheduled.** The [two December 25 read-only lookups](docs/device-tests/c1-journal.md#inputcommon-launch-handler)
+verified the InputCommon bindings and launch handler files. Home Assistant
+confirmed standby after each, most recently at 11:46:03 UTC. No picture trial ran.
 
 | Route | Disposition and evidence needed to reopen |
 |---|---|

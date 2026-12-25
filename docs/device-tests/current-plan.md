@@ -9,6 +9,16 @@ acquisition, permission change or power action.
 
 ## Separate capture candidate
 
+**Capture route closed at stage 299.** The
+[initialized running control](../research/c1-hdmi-interface-map.md#does-the-next-input-start-wake-the-waiting-writer)
+resolved the wake discrepancy. Both stop commands can leave a pending
+address update after timeout. The integrated window reply also precedes those
+stores in the corrected model. Frame-delay readbacks and the tested status
+callbacks establish no frame ownership or retirement. Skip repeating these
+controls. Reopen with a different evidenced interface that preserves MAIN,
+hands off a completed frame with protected ownership, and provides bounded
+writer/reader cleanup through client loss. No physical trial is proposed.
+
 **Offline only.** Skip [normal VTG feedback](../research/c1-hdmi-interface-map.md#which-writer-completes-buffers-in-the-vt-source-queue),
 [QUAD device 1](../research/c1-hdmi-interface-map.md#does-the-o20-interrupt-wake-quad-device-1)
 and [direct IPP2](../research/c1-hdmi-interface-map.md#can-cvi2-feed-a-writer-without-sub0).
@@ -73,6 +83,10 @@ already proved the pane can show decoded video without starting A.
 |---|---|
 | Managed HDMI player | Identify an app-permitted caller that reaches its own initialized physical HDMI video child before the first scaler request. Match the first three-unit SUB grant to that child, show MAIN stays unused and establish bounded teardown. [Early role replay](../research/c1-hdmi-interface-map.md#hdmi-4-startup-replay) · [Delivery limits](../research/c1-hdmi-interface-map.md#can-the-app-select-sub0-directly-on-the-video-child) |
 | Direct [picture lab](../build.md#direct-picture-lab) | **Unsafe to test.** Independently distinguish removal from blanking and keep SUB protected until removal through failure and client loss. The [loss handler](../research/c1-hdmi-interface-map.md#does-reassignment-wait-for-display-cleanup) allowed reassignment before display cleanup. Keep the lab unpackaged. |
+
+**InputCommon reads complete.** Both lookups are spent. The [stock launch
+handler](../research/c1-hdmi-interface-map.md#can-inputcommon-assign-a-secondary-hdmi-role-at-launch)
+supplied no early secondary HDMI role. No picture trial is ready.
 
 ### SUB0 reader shutdown
 
@@ -374,9 +388,17 @@ for collector changes.
 
 - **Offline work** can proceed with the TV off. Use saved files and receipts when
   they answer the question.
+- **Unattended testing.** The owner authorizes bounded checks across threads
+  when the procedure can run and finish safely without an observer. If live
+  evidence is needed, use the configured Home Assistant integration or the
+  owner's signed-in browser to check C1 power. If confirmed off, you may wake
+  it for the check without asking again. Restore and verify standby only if
+  you woke it and nobody has taken over. Leave an already-on TV on. If state
+  is uncertain, avoid power actions. Record telemetry separately from visual
+  observations. Explicit trial and observer requirements still apply.
 - **Live read-only work** needs a reachable TV. For ordinary reads, use the TV
-  while it is awake in normal use. Defer when the owner says it is off or in
-  standby. When power state is unknown, use the connection attempt already in
+  while it is awake in normal use when possible. Respect any owner request to
+  leave it off. When power state is unknown, use the connection attempt already in
   the bounded procedure. Home and a new owner timer are unnecessary for an
   ordinary read. A connect timeout leaves the TV's power and service state
   unknown. Stop at the attempt's bound and preserve the receipt.
@@ -393,6 +415,19 @@ Powering on the TV does not reopen spent attempts or authorize app acquisition.
 Keep live research within the [standing read-only scope](../safety.md#standing-read-only-permission).
 
 ## Browser HDMI 4 preview
+
+The [browser unload replay](../research/c1-hdmi-interface-map.md#does-each-browser-hdmi-player-send-its-own-close)
+and [service retry](../research/c1-hdmi-interface-map.md#does-the-service-retry-close-after-the-stop-reply)
+cover a delivered stop reply. The [restored lock notification](../research/c1-hdmi-interface-map.md#does-the-lock-notification-expire-a-missing-stop)
+did not unlock a missing stop in simulation, and [LS2 installed no default
+per-call deadline](../research/c1-hdmi-interface-map.md#does-ls2-add-a-default-timeout-for-stop)
+on the saved one-reply path. The [native app records acknowledgments while
+retaining hardware release as unknown](../../native/phase2-hdmi-picture/session.cpp#L266).
+No app change or repeated acknowledgment review is needed. Resume for independent
+release evidence or a distinct app-permitted caller that selects the physical
+child's secondary role before its first scaler request. Missing-reply recovery
+and physical release remain unknown. Do not retry closing a stale ID or assume a
+second player shares the first caller.
 
 All completed browser trial scopes are spent. Preview 0.1.0 and the browser
 pair trials closed, including the 0.1.5 tuner trial. Behavior during a media

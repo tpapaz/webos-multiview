@@ -37,8 +37,8 @@ or executing vendor initialization as read-only inspection.
 
 This permission does not authorize TV writes/deletions, deployments, input or
 permission changes, service restarts, firmware/flash work or power actions.
-Those are outside read-only scope. Keep the device boundaries below; do not
-trade operational safety for speed. The current plan owns practical read bounds
+The owner's separate [unattended testing and Home Assistant permission](device-tests/current-plan.md#tv-readiness)
+covers a wake and restoration for an eligible check. The current plan owns practical read bounds
 and the single next research task, without adding another per-read approval gate.
 
 Report permission coverage, actual admission and app execution separately.

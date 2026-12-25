@@ -564,6 +564,36 @@ unsafe-on-device SUB0 path only in emulation.
 | `python -B build/phase-2/c1-input-wait-scheduler-20261224-001/audit.py` | `e3b4e1a15746` / `861cbc75ca2e` | [Wait scheduling](research/c1-hdmi-interface-map.md#can-the-scheduler-select-the-command-loop-inside-the-wait), 24 ready-state and command combinations |
 | `python -B build/phase-2/c1-input-window-before-timeout-20261224-001/audit.py` | `9b37b2241462` / `fda5e5d367ec` | [Reply before timeout](research/c1-hdmi-interface-map.md#can-a-complete-window-reply-precede-the-last-ipp1-writes), 12 two-command schedules |
 
+The December 25 follow-up uses the same pinned inputs. Run each private
+script from the repository root in PowerShell. All five immutable replays
+passed on December 25.
+
+| Command | Script / receipt SHA-256 prefixes | Scope |
+|---|---|---|
+| `python -B build/phase-2/c1-input-wake-20261225-001/audit.py` | `c7585590e0e9` / `f282493129f5` | [Initialized wake control](research/c1-hdmi-interface-map.md#does-the-next-input-start-wake-the-waiting-writer), 20 cases |
+| `python -B build/phase-2/c1-input-wake-20261225-001/stop.py` | `4af91423e972` / `8b10065a6daf` | [Stop and freeze during wait](research/c1-hdmi-interface-map.md#can-a-stop-prevent-the-write-already-waiting-for-an-input), 60 cases |
+| `python -B build/phase-2/c1-frame-review-20261225-001/audit.py` | `e0e0d604e22b` / `2ca038bc4b65` | [Frame-delay cache](research/c1-hdmi-interface-map.md#can-a-secondary-frame-delay-readback-establish-a-hold), eight host sequences and 20 firmware branches |
+| `python -B build/phase-2/c1-input-status-getters-20261225-001/audit.py` | `db941cbf7e23` / `ed31172d8ffe` | [Status callbacks](research/c1-hdmi-interface-map.md#do-the-system-and-source-status-getters-confirm-completion), 30 cases |
+| `python -B build/phase-2/c1-input-wake-20261225-001/reply.py` | `7bc94ca9ee6c` / `e40b92b49821` | [Corrected reply integration](research/c1-hdmi-interface-map.md#does-the-corrected-control-still-allow-a-reply-before-the-last-stores), 12 cases |
+
+Stages 300–308 are consolidated in the firmware map, from the
+[older ACB selector](research/c1-hdmi-interface-map.md#can-the-older-acb-selector-reach-the-c1-hdmi-player)
+through the [browser cleanup checks](research/c1-hdmi-interface-map.md#does-each-browser-hdmi-player-send-its-own-close)
+and [LS2 deadline](research/c1-hdmi-interface-map.md#does-ls2-add-a-default-timeout-for-stop).
+The replay sections record private scripts, receipt hashes and simulation limits.
+The saved `timers.py` and `deadline.py` checks each passed twice. These are
+offline evidence checks, with no application build, package or TV test.
+
+`npm.cmd --offline run lint` and `git diff --check` passed.
+`npm.cmd --offline run test:hdmi-evidence` passed 32/32 outside the
+sandbox after Git's AWK runtime failed to start inside it. All tests used
+synthetic inputs. Native builds, packaging and application playback checks
+were not repeated because only research records and private replays changed.
+
+No application source, package or installed artifact changed. No TV access,
+power action, dev server or picture trial. These replays cannot establish
+physical lock, DMA completion, pixel motion or safe reuse.
+
 For stages 246–294, the private offline scripts above reproduced their
 saved results. `npm.cmd --offline run lint` and `git diff --check` passed.
 The [decoder file read](device-tests/c1-journal.md#decoder-file-for-the-gps-trace)

@@ -183,6 +183,19 @@ and registration files. An app-owned secondary-first physical HDMI route
 remains **unknown** on that device.
 [Saved C1 findings](c1-hdmi-interface-map.md#independent-second-path-research)
 
+**LG monitors and signage, 2026-12-25.** Neither example shows how a foreground
+C1 app can assign its own HDMI input to SUB0 before the first scaler request.
+The [40WP95C and 40BP95C monitor menu, p. 18](https://gscs-b2c.lge.com/open/downloadFile?fileId=qQ5IXdgS0Z28AzclcXpRg#page=18)
+allows HDMI 1 and HDMI 2 side by side in either order. Separately, webOS 6.0
+Digital Signage uses [PC-to-display RS-232C control, p. 84](https://gscs-b2c.lge.com/open/downloadFile?fileId=JBmCvLSuL8MPkrXyvtoIaA#page=84).
+[Multi Screen command 61, p. 104](https://gscs-b2c.lge.com/open/downloadFile?fileId=JBmCvLSuL8MPkrXyvtoIaA#page=104)
+assigns Main and Sub1 inputs on supported models. Its HDMI list ends at port 3.
+[LG Greece’s OLED55C14LB connectivity table](https://www.lg.com/gr/products/MD07523740.page)
+lists RS-232C (Control / SVC) as Όχι (No).
+LG restricts [Signage](https://webossignage.developer.lge.com/) and
+[Pro:Centric](https://procentric.developer.lge.com/)
+SDK guides to partners. Their public summaries document no equivalent C1 app API.
+
 ### Retail G4 comparison
 
 LG documents stock Multi View with two HDMI inputs on the OLED77G4WUA.
@@ -315,6 +328,27 @@ before this review remains unknown.
   [LG Italy](https://www.lg.com/it/supporto/supporto-prodotto/risoluzione-anomalie/help-library/cs-CT20154005-20152532939115/)
   describes side-by-side HDMI 1 and 2 for supported webOS 2023 models and
   wider multi-HDMI combinations from 2024. The article gives no C1 procedure.
+
+## Community reports, 2026-12-25
+
+[Homebrew #50](https://github.com/webosbrew/apps-repo/issues/50) requests two HDMI ports with selectable audio and had no replies.
+In [#87](https://github.com/webosbrew/apps-repo/issues/87), the [webOS 8/9 report](https://github.com/webosbrew/apps-repo/issues/87#issuecomment-2563482634)
+describes Moonlight video trouble. The [reply](https://github.com/webosbrew/apps-repo/issues/87#issuecomment-2568651814)
+confirms the author added Kodi to the list and leaves [Kodi playback](https://github.com/webosbrew/apps-repo/issues/87#issuecomment-2567179721)
+unanswered. [Moonlight #400](https://github.com/mariotaku/moonlight-tv/issues/400#issuecomment-2567173242)
+points back to that report. Our [C1 test](../device-tests/archive/lg-c1-phase-1.md#current-conclusion-and-handoff)
+showed two local clips in one app. We did not test either app.
+
+[Splitview](https://github.com/imcynic/splitview/blob/9271f2974c9d4d4599d7087ebf3a8f6e523cddf4/README.md#L7-L15)
+reports testing on an unspecified webOS 24 LG OLED. Its [stock controller example](https://github.com/imcynic/splitview/blob/9271f2974c9d4d4599d7087ebf3a8f6e523cddf4/README.md#L30-L31)
+pairs HDMI 3 and 4 without demonstrating simultaneous motion or C1 support.
+A [C1 owner](https://www.reddit.com/r/LGOLED/comments/xf9r3w/comment/jfi0z68/) reported a phone-cast inset
+and no success with two HDMI inputs. In a C3 thread, a [PC and MacBook owner](https://www.reddit.com/r/LGOLED/comments/12lqixf/comment/kglqb5d/)
+reported two 1080p60 pictures and [confirmed HDMI to HDMI, side by side only](https://www.reddit.com/r/LGOLED/comments/12lqixf/comment/npqf8t3/).
+The commenter did not specify the TV model or ports.
+On December 16, 2024, a [G4 owner](https://www.reddit.com/r/LGOLED/comments/1fukgpl/g4_multi_view/)
+reported displaying a cable box and an Xbox simultaneously over HDMI.
+The report did not identify the ports or verify independent motion in both pictures.
 
 ## Physical-input research gaps
 

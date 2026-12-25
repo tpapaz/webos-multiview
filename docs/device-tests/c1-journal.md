@@ -8,6 +8,74 @@ preparation wording is not current authorization or a replay queue. Current
 permission/bounds live in the [current plan](current-plan.md); interpretation
 corrections and saved-input locations live in the [evidence ledger](../research/c1-hdmi-evidence-ledger.md).
 
+## InputCommon launch handler
+
+**2026-12-25, OLED55C14LB, 03.53.45 reference firmware.** Two pinned
+SFTP sessions retrieved three stock QML files. No app, input or audio
+command, physical-input trial or visual observation.
+
+**Home Assistant observations (UTC).** In each cycle the source, volume,
+mute and on-state timestamp matched across the awake samples. We restored
+standby after each check. These observations are separate from the file receipts.
+
+| Local run | Off | Wake requested | On samples | Standby confirmed |
+|---|---|---|---|---|
+| Binding setup | 11:37:06 | 11:37:34 | 11:37:49, 11:37:57, 11:37:59 | 11:38:05 |
+| Binding lookup | 11:40:41 | 11:40:45 | 11:40:59, 11:41:11, 11:41:21 | 11:41:28 |
+| Delegator lookup | 11:45:29 | 11:45:29 | 11:45:42, 11:45:52, 11:45:58 | 11:46:03 |
+
+**Local failure, inferred.** `build/phase-2/c1-inputcommon-20261225-001/`
+retained no receipt, stderr or transport telemetry. Both Windows contexts
+confirmed the same empty, unprotected output directory. The mandatory
+preconnection protection check failed in the sandbox and passed in native
+Windows in separate offline controls (`c1-inputcommon-acl-offline-20261225-002`
+and `-003`). This strongly suggests a stop before connecting.
+
+**Completed reads.** Each private folder under `build/phase-2/` passed
+`node run-once.cjs --plan` and one native Windows `node run-once.cjs --one-read`.
+Both runs are spent. Each allowed 64 KiB and nine reads per file, 3 s per
+operation, 12 s of work and 15 s including cleanup. All file handles,
+SFTP subsystems and connections closed without forced cleanup.
+
+- **Binding lookup** in `c1-inputcommon-20261225-002/` (`a84ced960957`)
+  checked 12 exact paths in InputCommon's `qml/` root, `Model/` and
+  `ModelManager/`. Neither `LaunchParam.qml` nor `LaunchParamModel.qml`
+  appeared. Two files totaled 14,173 bytes in 2.942 s, one read each,
+  within three opens and 192 KiB total. `evidence/inventory.json` SHA-256
+  `83129c0fc1e26b6ed1bac54f9ffb2dc8e93a9943b1142dc9b28a98a9fa9a72af`.
+- **Delegator lookup** in `c1-launch-delegator-20261225-001/` (`822e0d22a746`)
+  followed `GlobalVars.qml:2,33`. Only `Model/LaunchParamDelegator.qml`
+  matched. The same filename was absent under `Service/`. Three reads
+  retrieved 43,599 bytes in 2.055 s within one open and 64 KiB total.
+  `evidence/inventory.json` SHA-256
+  `4a3e2b583d277c99286eb481443b128fc55b94415c2d131aecefcf1a8f02c345`.
+
+| Path relative to `qml/` | Bytes | Verified local SHA-256 |
+|---|---:|---|
+| `Model/GlobalVars.qml` | 4,171 | `9a580441e7b6c2c27461de858eeafbb9fd1d0416d408bbb91eef0c0e091a0f26` |
+| `ModelManager/ModelManager.qml` | 10,002 | `1efc45ac8198af0b8ae90e837fa52eb8ff17b6784d736815b6a7ae7fc42f6b7e` |
+| `Model/LaunchParamDelegator.qml` | 43,599 | `2b271fa4d0478e16128620f64fea6bb0e5dfe7c9021604913ee94f640120f969` |
+
+## App switching library lookup
+
+**2026-12-25, OLED55C14LB, 03.53.45 reference firmware.** Home
+Assistant reported off, then on for one bounded filename check. The
+source, volume and mute readings matched before and after the check.
+We restored standby and Home Assistant confirmed off at 09:48 UTC.
+These are separate Home Assistant observations. The saved receipt
+covers only the lookup. No app, source, picture or audio command,
+file transfer or visual observation.
+
+The pinned read returned 48 bytes in 508 ms. The channel and connection
+closed. The two readable directories were `/usr/lib` and `/lib`. The
+known `/usr/lib/libums_pipeline.so.1` control matched. Neither directory
+returned an ACB or AppSwitch library under the [checked names](../research/c1-hdmi-interface-map.md#can-the-older-acb-selector-reach-the-c1-hdmi-player).
+
+Private `build/phase-2/c1-acb-20261225-001/lookup.cjs` (`3642387f3af6`)
+passed `--plan` before `--one-read` (4 KiB, 8 s). The optional library
+reader ran only its offline plan. `receipt.json` SHA-256
+`8e59547bb15348b59c6ffa1e218a98ce8f0ea931988c200a2feb1e54fd9c04f2`.
+
 ## Decoder file for the GPS trace
 
 **2026-12-24, passive reads only.** A pinned filename lookup returned

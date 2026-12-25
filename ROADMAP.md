@@ -8,8 +8,9 @@ Build a standalone, root-assisted homebrew app that can show **two or more
 independently live sources at once** on the TV's hardware. The viewer opens
 MultiView and selects sources there. MultiView opens the selected inputs and
 manages their playback, panes and layout within the same app. Physical HDMI
-and the built-in tuner are the first hardware targets. The next dual-HDMI
-milestone remains **HDMI 1 + HDMI 2**. Movable, resizable split-screen, grid
+and the built-in tuner are the first hardware targets. The current dual-HDMI
+target is **HDMI 1 + HDMI 4**, after HDMI 1 alone on SUB0. HDMI 1 + HDMI 2
+requires later, separate qualification. Movable, resizable split-screen, grid
 and inset layouts follow once concurrent playback is proven. Other app
 surfaces and network streams remain longer-term source types.
 

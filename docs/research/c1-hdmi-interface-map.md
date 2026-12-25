@@ -2621,6 +2621,63 @@ retained pipelines, serialized work and successful display replies.
 Actual app suspension, physical removal and other clients were outside
 this replay.
 
+### Does each browser HDMI player send its own close?
+
+**Yes at the local dispatch boundary.** In the saved OLED55C14LB
+03.53.45 browser (`libcbe.so` `2eb542f9011c`), destruction calls
+unload at `0x328c61a`. With a nonempty ID, unload invokes
+`0x328c334`, builds one `pipelineId` payload and tries UTP stop and
+close at `0x328c3d4/0x328c42e` with no intervening reply check.
+It clears the ID length at `0x328c576`. Destruction then enters the
+client destructor at `0x328c668`.
+
+In 32 saved-code simulations with an ID, either player tried both
+commands once. An earlier explicit unload left nothing to send during
+destruction. This held with either return supplied at the one-reply
+wrapper (`0xb468ac`) and at unregister. The other player's local
+object was unchanged. In four cases with no ID, only unregister was
+attempted. In two further controls we supplied a successful reply
+**after unload while the object still existed**. The handler
+(`0x328d25c → 0x328d5aa → 0x328d62e`) restored the ID and loaded
+flag. We stopped before notification. A separately invoked destructor
+then attempted both commands.
+
+The guest modeled the handles, ID fields, string and JSON helpers,
+dispatch results and library boundaries. Actual DOM destruction,
+callback scheduling, backend receipt, transport failure handling,
+continuous peer playback and hardware release remain unknown.
+
+### Does one browser app imply a shared HDMI caller?
+
+**Separate callers are the better model for this path.** The 03.53.45
+browser constructs an embedded client per external-input object at
+`0x328c270–74`. It requests an empty-name registration at `0xb46ad8`,
+attaches to the default event context at `0xb46c18–28` and sends via
+that client's handle at `0xb46942–4a`. Sharing the event context says
+nothing about sharing the caller.
+
+- In `libluna-service2.so.3` (`e731f7ab993d`), empty names skip the
+  named lookup at `0xb390` and take the new transport path via
+  `0xb468 → 0xb716 → 0xb56a → 0xb59a/0xb5c4`.
+  The DVB service reads the application ID and sender separately
+  (`745ff06f5eef`, `0x562572/0x562584`). The latter uses the transport
+  client's unique name (`0x13c30 → 0x2508c`). Use the
+  [distinct caller control](#which-hdmi-pipeline-does-the-service-monitor-close)
+  when reasoning about two browser players. Actual hub identities
+  during the [owner-observed handoff](../device-tests/c1-journal.md#browser-hdmi-pair--40-second-retry)
+  remain unknown.
+- Unregister (`0xb46424` in the browser) can reach a flush and blocking
+  shutdown send on the last handle (`0xc508 → 0xc5ba`,
+  `0x1f094/0x1f106` in LS2). Both pass 10 to `0x186e8`.
+  The send loop multiplies by 1,000 for a poll (`0x17376–9a`) and can
+  poll again on incomplete progress (`0x173c4–c6`). This gives no
+  whole-shutdown deadline or evidence of receipt by HDMI.
+
+Private offline replays in `build/phase-2/c1-browser-unload-20261225-001/`
+use `python -B unload.py` (`627d074dd174`, `unload.json` `491f2fc99b7a`)
+and `python -B sender.py` (`388168fceacc`, `sender.json` `57eb3398b62f`).
+The latter checks 40 static LS2/UTP anchors and the two late replies.
+
 ### Does losing one caller close both HDMI sessions?
 
 **Two close requests reached two unload entries in the C1 03.53.45
@@ -3289,11 +3346,139 @@ matching [watcher unload entry](#can-close-reach-the-hdmi-watcher-after-a-negati
 The [guest](../build.md) used the manager's actual stop lock
 (`utp-dvb` `745ff06f5eef`, `+0x5c60d8`) and close check at
 `+0x5c4b56 → +0x5c4b74`. It stopped at exception construction.
-The service's separate wait path at `+0x5631c8` was not exercised.
+The [service's separate wait path](#does-the-service-retry-close-after-the-stop-reply)
+at `+0x5631c8` was outside that guest.
 The [caller's local deadline](../../native/phase2-hdmi-picture/session.h#L65-L66)
 does not establish that the provider unlocked. Automatic recovery,
 bounded cleanup and physical release remain unknown. Direct close
 is a simulation control, with no change to the installed sequence.
+
+### Does the service retry close after the stop reply?
+
+**Yes in all four C1 03.53.45 simulations.** The browser's
+[back-to-back calls](#does-each-browser-hdmi-player-send-its-own-close)
+make the busy case relevant. We supplied two distinct callers for one
+app and switched the two sessions to HDMI 1 and 4 in either order.
+The first session's stop held its lock. Its close reached −108.
+With no stop completion yet, the guest had sent no backend close.
+
+In `utp-dvb` (`745ff06f5eef`), we modeled exception delivery into the
+busy handler. It registered `extinputs.close` at `0x5631c8`, retained
+the message, bound the condition and saved the original callback as
+its action (`0x5631fc/0x563218/0x563258`). Both positive and negative
+stop completions through `0x5c83d4` unlocked the session. Dispatching
+the queued notification invoked `LSDelayedMessage::onCondition`
+(`0x4b9c78`), then the original `cb_close` (`0x562e54`) with the same
+arguments. That retry sent one close for the correct pipeline and
+requested monitor removal at `0x56308e`. Only its matching watcher
+reached unload (`7e497c76c377`, `0x96424 → 0x36318`).
+
+The guest modeled message parsing and references, transport, timer
+scheduling, earlier load success, the stop result and monitor removal.
+It exercised the saved wait, signal, callback and backend selection.
+No independent retry timer, missing-reply recovery, completed unload
+or hardware release was established. Replay with `python -B wait.py`
+under `build/phase-2/c1-browser-unload-20261225-001/`
+(`bd633af22a2c`, `wait.json` `0d06c3e3a792`).
+
+### Can browser close and caller loss both retry?
+
+**Yes, conditional on both arriving during the same pending stop.**
+The [explicit close replay](#does-the-service-retry-close-after-the-stop-reply)
+and [disconnect monitor](#does-a-busy-hdmi-session-delay-the-other-close)
+were combined in one C1 03.53.45 DVB guest. Two distinct simulated
+callers used one app. We registered a monitor for the closing caller.
+The disconnect matched only that session.
+
+Both orders of delivery, both jack assignments and both stop reply
+outcomes gave the same result. The −108 paths in `utp-dvb`
+(`745ff06f5eef`) registered two waits, `extinputs.close` and
+`closeBroadcast`, at `0x5631c8` and `0x4ff4d6`. Before the reply,
+neither sent a close. One unlock notification ran both callbacks
+(`0x562e54` and `0x4ff6a4`). Each sent a close for the same
+backend ID. Even when the explicit retry called monitor removal
+first (`0x56308e`), the pending monitor retry still ran.
+
+The guest simulated transport, caller loss, parsing of the explicit
+request, exceptions, timers and stop replies. We supplied no backend
+close result between sends. This ordering is possible in the model.
+The TV's actual message order and frequency are unknown.
+
+### Does a duplicate close retry failed pipeline unload?
+
+**No in four sequential backend replays.** Using the matching
+[two close requests](#can-browser-close-and-caller-loss-both-retry)
+for each port, we supplied either 0 or 1 at `PipelineBase::unload`
+(`libextinput-service` `7e497c76c377`, `0x966d6`). In the saved
+HDMI handler (`4caec3536b68`), the first call reached watcher
+release at `0x59f3e` and removed the record at `0x59f4a` with
+either result. The first reply indicated success for 0 and failure
+for 1. Both second requests missed the record at `0x59bf0–fa`
+and returned false. The peer's original watcher remained discoverable.
+
+The two calls used the same service lock at `0x5a3e4/0x5a47e`.
+Threading, mutex operations, load, unload result and transport were
+modeled. We did not open a replacement or observe physical release.
+A missing record cannot establish cleanup, and a duplicate close
+cannot be relied on to finish a failed unload.
+
+Under `build/phase-2/c1-browser-unload-20261225-001/`, use
+`python -B overlap.py` (`de94f35546ef`, `overlap.json` `57643d4ad216`)
+and `python -B duplicate.py` (`7ec266afd190`, `duplicate.json` `9383107eb5d6`).
+
+### Does the lock notification expire a missing stop?
+
+**No in four paired C1 03.53.45 simulations.** Stages 304 and 305
+isolated reply-driven unlock by stubbing lock scheduling and `changeStatus`.
+Stage 307 restored both in saved `utp-dvb` (`745ff06f5eef`). Manager
+stop at `0x5c5b80` reached `TVPlayerCall::add` (`0x572e4c`), then
+lock (`0x619626`). The lock scheduled delay zero at `0x6196cc/0x6196d0`
+through `0x61ba30` and called `changeStatus` at `0x61a01e`.
+No `TVPlayerWait` constructor, call or timeout path ran
+(`0x573148/0x573290/0x573472`).
+
+We dispatched the lock notification either before both close waiters or
+after both. In the latter order it woke both while the target remained
+locked. Both returned −108 again and renewed their waits, giving four
+busy results rather than two. Draining the captured timers before a stop
+reply left only the target locked and sent zero backend closes. A supplied
+positive or negative stop reply unlocked it and both callbacks still sent
+close against the same backend ID. The four cases paired port assignment,
+caller order, reply outcome and notification order. They are not a full
+cross-product.
+
+Transport was intercepted at `TVPlayer::call`. GLib scheduling, busy unwind,
+earlier load and replies were simulated. An empty captured queue establishes
+neither a live deadline nor completed teardown. Under
+`build/phase-2/c1-browser-unload-20261225-001/`, `python -B timers.py`
+(`f119e3829761`) reproduced `timers.json` (`7bd90e33c273`), `PASS 4`
+twice. No bus or TV access.
+
+### Does LS2 add a default timeout for stop?
+
+**No default per-call deadline on the saved one-reply path.** Stage 228
+sent one distinct HDMI stop wire message across both port assignments
+with no explicit `LSCallSetTimeout`. Stage 308 replayed that message
+through C1 03.53.45 `libluna-service2.so.3` (`e731f7ab993d`).
+`LSCallOneReply` at `0xfe5c` reached `0xda2c → 0xde62 → _CallNew`
+at `0xd5b8`. Allocation zeroed 0x58 bytes at `0xd5c8`. The one-reply
+flag was set at `0xe432`. On return it was 1, timer source `+0x34`
+was absent and timeout `+0x38` was zero.
+
+As a positive control, `LSCallSetTimeout` followed
+`0xfebc → 0xfef6 → 0xd888 → 0xd348`. A value of 1234 created a GLib
+source, installed its callback and attached it at
+`0xd370/0xd380/0xd38e`. Setting zero cleared the timer while the call
+remained pending. This does not establish a deadline elsewhere in the
+service or transport.
+
+The guest simulated transport, GLib and URI parsing with no real peer or
+clock. Under `build/phase-2/c1-browser-unload-20261225-001/`,
+`python -B deadline.py` (`9fbc5caab9e7`) reproduced `deadline.json`
+(`2a00e4bec755`), `PASS` twice. No live timeout or physical release was
+tested. The [native app's report](../../native/phase2-hdmi-picture/session.cpp#L266)
+already keeps hardware release unknown after acknowledgments. Resume only for
+independent release evidence or a distinct app-permitted secondary caller.
 
 ### Does final sink destruction release the scaler before the receiver?
 
@@ -4675,15 +4860,124 @@ an empty reply slot and both passes before timeout. It establishes
 firmware store ordering in the guest. Host receipt time, physical
 transfer and completion remain unknown.
 
-**Unfinished follow-up, excluded from the results above.** Injecting
-the next input start through the aggregate interrupt handler left
-IPP1 waiting even without a stop. In the scratch replay, bit 1 reached
-`0x20094` but the event group at `0x3ffeea80` did not gain `0x10`.
-The separate end signal yielded `0x20`. Resume from the
-[saved scheduler replay](../build.md#c1-dual-processing-replays)
-with the writer still active. Check modeled time at `0x1f938` and
-flag delivery through `0x21a64` before comparing stop commands.
-There is no stage 295 receipt or conclusion about the physical interrupt.
+**Follow-up resolved offline, 2026-12-25.** The
+[initialized event-group control](#does-the-next-input-start-wake-the-waiting-writer)
+now wakes IPP1. The earlier scratch result came from incomplete modeled
+event state. The original stage 294 receipt remains unchanged.
+
+### Does the next input start wake the waiting writer?
+
+**Yes in the corrected running control.** C1 image A
+`87f5f0cf1733` initializes IPP1's event group at
+`0x738a4–ae → 0x118274` with allowed bits `0xfffff` and options
+zero. Stage 293 supplied a wait list and flags but left that allowed-bit
+mask zero. The real post at `0x21a74–7e` masks incoming bits before
+storing them. The firmware scheduler also enables scheduling at
+`0x118aa8`. The new replay supplies that state and retains the two
+ready tasks from stage 293.
+
+The first input starts the writer and consumes 0x10 at its outer wait.
+At the inner wait, the guest selects LOOP. A second supplied 16,667 µs
+input interval runs the complete aggregate interrupt entry
+`0x214bc–0x21918`, including time update and scheduler exit. Bit 1
+reaches `0x20304 → 0x1f938`, posts 0x10 at `0x20312` and makes
+IPP1 ready through `0x21ac1 → 0x221c0`. The resumed wait returns
+success and the writer advances its pair before the timeout.
+
+Twenty cases cover both jack orders and submodes 7 and 8. Leaving the
+allowed-bit mask zero reproduces the missed wake. A separate end event
+posts 0x20 but cannot satisfy this 0x10 wait. A 4,000 µs interval fails
+the rate filter at `0x2030a`; 4,001 µs passes. Unwoken controls use
+the recorded timer callback and return `0xffff0018`.
+
+The replay models cycle counts, arithmetic helpers, interrupt
+acknowledgment, PS, ready queues, task switches and timer delivery. It
+runs neither pixel transfers nor physical clocks. The mask correction
+resolves the scratch discrepancy without establishing TV behavior.
+
+### Can a stop prevent the write already waiting for an input?
+
+**Neither tested stop guarantees it.** With the corrected running
+control, we deliver submode off or secondary source reset on LOOP
+inside IPP1's inner wait. Both mask new starts and clear the pool.
+The following supplied input no longer posts 0x10. The timeout still
+makes IPP1 ready. With PIC_END set, or PIC_END clear and the sampled
+counter zero, the resumed task programs all four address words to
+`0x60000000` at `0x11ea3/0x11f83/0x11e45/0x11e4f`.
+With PIC_END clear and counter 64, it skips those stores.
+
+The 60 cases cover both jack orders, submodes 7 and 8, three status
+controls and five commands, including no command, layout off, both
+stops and window freeze. Layout off matches the running control.
+Freeze delivered during the wait also permits that iteration's address
+update. The next iteration applies freeze at `0x1758d` and skips
+writing at `0x9dfa`. This extends the earlier freeze check to a
+request arriving during a wait. It supplies no protected frame handoff.
+
+These are modeled register stores and scheduling choices. Actual DMA,
+completion and safe pool reuse remain unknown. Keep writer shutdown
+**unsafe_to_test**. A fixed delay, stop acknowledgment or quiet register
+sample cannot close the lifetime gap.
+
+### Does the corrected control still allow a reply before the last stores?
+
+**Yes in all 12 supplied schedules.** The initialized running control
+now includes stage 294's second window packet and full reply packer.
+Both jack orders and submodes 7 and 8 run layout off, submode off and
+source reset. On the first acknowledgment store we supply window 1
+request 0x69. LOOP processes both packets before the next supplied input
+interrupt. The reply header `0x02020020`, eight payload words and
+notification at `0x116b19` precede all four later address stores.
+
+After either stop the corrected input handler supplies no wake. The
+modeled timeout resumes IPP1 and the four stores use `0x60000000`.
+Layout off retains the normal wake and next pool pair. All three commands
+produce the same window reply for each mode and jack order. This integrates
+the earlier reply experiment with the repaired control. Mailbox arrival,
+an empty reply slot, command-loop availability and the two-pass ordering
+remain supplied. No host receipt time, physical transfer or drain follows.
+
+### Can a secondary frame-delay readback establish a hold?
+
+**No in the traced C1 path.** Kernel `10adace3603b`
+`vsc_set_frame_delay` stores the per-window request at
+`0x66b1dc–e8` before dispatch. Its getter reads that cache at
+`0x66b190–94`. A shared delay at `0x214c444`, compared at
+`0x649e9c–a8` and stored at `0x649ef0`, suppresses another
+request with the same value.
+
+Eight kernel sequences covered modeled chip revisions 0x24af/0x24b0,
+MAIN or SUB first, and delays 1/2. Both readbacks matched the request,
+while only the first sent the blank/delay/unblank packets. Image A
+rejects window 1 at `0xb64a6–a8 → 0xb6538`. The accepted MAIN path
+loads `0x3fffca88` at `0xb64cc`. Sixteen firmware branches plus
+four no-command controls left all seven sampled IPP1 pairs equal to
+the rotating control. A SUB request followed by the same MAIN request
+can therefore produce matching readbacks without an accepted SUB hold.
+
+The guest supplied initial host state, transport, waits, timing and
+interrupts. Dispatch stopped at its return before error handling.
+No physical frame or lifetime guarantee follows from these readbacks.
+
+### Do the system and source status getters confirm completion?
+
+**No completion contract in these callbacks.** In kernel
+`10adace3603b`, `DE_REG_O20_GetSystemStatus`
+(`0x682ff8–0x683190`) reads cached host fields or returns zero for
+its selectors 0–6. `DE_REG_O20_GetSourceStatus` selectors 0–3
+(`0x683190–0x6833fc`) read source metadata. Selector 4 follows one
+of four CVI pointers at `0x2161cf0`, reading offsets +4, +8 and
++0x10 to derive detection and timing fields (`0x6831d0–244`).
+It carries no completed slot or frame-release token.
+
+Thirty offline cases cover those selectors with two host seeds and
+all four supplied CVI banks. Every data read and write was checked.
+The callbacks wrote only their output and stack. This does not trace
+the cached fields' producers or prove live getter admission.
+`DE_IO_GetSharedMem` is excluded as passive evidence. Its selectors
+1 and 3 call `DE_HAL_SetVTM` and `DE_HAL_SetGeneralCapturePath`
+at `0x64b2d8/0x64b2f0`. A getter name does not authorize either
+operation. No TV access or frame acquisition occurred.
 
 ### Can Zoom In show HDMI 1 while HDMI 4 keeps MAIN?
 
@@ -5454,6 +5748,15 @@ the browser's direct Thumb calls through the import table and branch stubs.
   audio/video format data (`NDL_directmedia_v2.h:75`,
   `NDL_directmedia_types.h:190–203`). Compare the [NDL caller](../../native/phase1-ndl/directmedia.c#L18-L23)
   and [secondary load](../../native/phase1/smp-session.h#L74-L94).
+
+**OSE comparison only.** The pinned [camera calls](https://github.com/webosose/umediaserver/blob/af89f8ac3355027a90d7b299a78fb6fab9b6ffca/src/media_client/uMediaClient.cpp#L1065-L1145)
+target an existing media ID and specify a file destination for recording or
+snapshots. The [`videoFrame` event](https://github.com/webosose/umediaserver/blob/af89f8ac3355027a90d7b299a78fb6fab9b6ffca/src/server/uMediaserver.cpp#L838)
+reports validity and media ID. The [client callback](https://github.com/webosose/umediaserver/blob/af89f8ac3355027a90d7b299a78fb6fab9b6ffca/src/media_client/uMediaClient.cpp#L559-L560)
+receives no buffer, and [recording stop](https://github.com/webosose/umediaserver/blob/af89f8ac3355027a90d7b299a78fb6fab9b6ffca/src/pipeline/Pipeline.cpp#L1780-L1803)
+queues or sends a command without a completion callback. These interfaces
+establish neither a physical HDMI selector for the C1 camera load above
+nor ownership of a completed frame with bounded cleanup on client loss.
 
 This leaves indirect or uncollected callers open. The missing
 [pipeline executable](#file-sink-at-first-load) alone supplies no caller.
@@ -6876,6 +7179,13 @@ free mask changed from 7 to 0 to 7, and only then did unregister remove
 the row. An absent row cannot distinguish explicit release from cleanup
 during unregister. A missing or mismatched removal reply still failed
 the exchange even when the row was gone.
+
+**OSE comparison.** In [com.webos.media, release](https://www.webosose.org/docs/reference/ls2-api/com-webos-media/#release),
+an unmanaged pipeline tells the server it has already stopped using the
+resources. [com.webos.service.videooutput, disconnect](https://www.webosose.org/docs/reference/ls2-api/com-webos-service-videooutput/#disconnect)
+reports whether the sink operation succeeded. Neither reply guarantees
+that all SUB0 reads finished before reassignment. LG [does not guarantee
+OSE API compatibility with retail TVs](https://www.webosose.org/docs/reference/).
 
 **Recovery boundaries.** Incomplete subscription prevented the request.
 Late, missing, duplicate or wrong-peer completions, mismatched IDs,
@@ -8966,6 +9276,59 @@ stock capture establishes neither acceptance nor rejection for HDMI 2's
 video connector. By contrast, the app's HDMI 1 capture recorded two explicit
 rejections. [Stock HDMI 2 capture](../device-tests/c1-journal.md#stock-hdmi-2-switch--read-only-log-capture) · [App HDMI 1 trace](../device-tests/c1-journal.md#browser-hdmi-1-connector-ownership)
 
+#### Can InputCommon assign a secondary HDMI role at launch?
+
+**Verified in saved code, OLED55C14LB 03.53.45.** The stock client selects
+the physical port. Neither launch form registers a secondary HDMI role
+before the window callback or supplies one to the [open or switch request](#does-the-stock-hdmi-caller-supply-a-registered-parent).
+The [two C1 reads](../device-tests/c1-journal.md#inputcommon-launch-handler)
+collected source only. The inventory SHA-256 prefixes are `83129c0fc1e2`
+for the bindings and `4a3e2b583d27` for the handler.
+
+**Launch order.** In `build/phase-2/hdmi-discovery-20261111/`, InputCommon's
+`main.qml` (`qml-0.txt:48–63,210–211`) delegates to `MainView.qml`
+(`policy-7.txt:53–71,83–108,618–619`). The latter selects the app ID,
+including an optional nested `changeRunningAppId`, then dispatches either
+`parameters` or the direct object to the same handler. It requests window
+registration next. The callback passes only the window ID to
+`displayVideo.openFirstLaunch`. In the binding capture, `Model/GlobalVars.qml`
+maps the app ID to HDMI 1–4 (8–18) and directly creates `DisplayVideoModel`
+and `LaunchParamDelegator` (29, 33).
+
+**What the handler controls.** `Model/LaunchParamDelegator.qml:136–238`
+handles startup settings and dispatches by command ID. The Miracast
+overlay (223–230, 678–685) has its own component. The separate app
+registration callback (82–84, 395–410) checks live-menu PiP inside the
+TV channel branch (431–449). Guide mute is also TV-only (741–750).
+A non-TV input can request a channel by number (183–184, 466–467 and
+331–332). That request supplies no placement. Restart from active standby
+calls `startVideo` without a role argument (764–766).
+
+Both `launchApp` branches (232–234, 687–689) queue parameters in the
+display model. A five-second timer clears any pending payload
+(`route-5.qml:1308–1311,1359–1366`). On HDMI, the model requests the port
+switch (1323–1328, 495–497) before passing any queued launch to the foreground
+app model (1331–1333). This establishes local call order only. The reply
+and first scaler timing remain unknown. The switch carries only the
+pipeline and port (`route-1.qml:163–168`). The model reads
+`globalVars.launchParam` for channel selection and the TV banner
+(`route-5.qml:693–698,1341–1346`). The existing-context connect wrappers
+specify `MAIN` (`route-3.qml:21–23`, `route-4.qml:29–32`).
+
+**G4 comparison only, OLED77G4WUA 03.11.20.** Quick Settings maps Dual PC
+Monitor to side-by-side plus `usageType` in the controller's `launchMode`
+request (`MultiViewInterfaces/Interfaces.qml:168–177` and
+`AppServices.qml:24–28`). The saved `com.webos.app.multiviewsettings/main.js`
+(SHA-256 prefix `c08c9d50171f`, zero-based byte offsets 716739 and 717114)
+pairs each app ID with its list position for `launchApps` (705704).
+G4 InputCommon queues an app launch (`DeepLinkHandler.qml:441–444`).
+It sends the external start request, then dispatches the queued launch
+without waiting for the reply (`DisplayInterfaces.qml:449–459,724–739`).
+`SystemInfoInterfaces.qml:372–396` reads controller status and flags live PiP
+only for its own secondary slot in PiP App View. It assigns no HDMI role.
+The [controller's first role assignment](prior-art.md#retail-g4-comparison)
+depends on timing. Its [descriptor was absent at the checked C1 path](../device-tests/c1-journal.md#c1-compositor-and-multi-view-controller--read-only-lookup).
+
 ### Which native caller registers the parent before HDMI open?
 
 **Verified in saved C1 code, firmware 03.53.45.** Starfish can register a media
@@ -9610,6 +9973,57 @@ No move was attempted. [Read-only receipt](../device-tests/c1-journal.md#hdmi-4-
 omitted these flags (`read.cjs:65–68`). Whether this path affected the
 handoff is unknown. A future placement trial should control high frame
 rate and variable refresh rate independently of receiver allocation.
+
+##### Can the older ACB selector reach the C1 HDMI player?
+
+**No implementation identified in the checked paths, 2026-12-25.**
+The [SDK declarations and stub](prior-art.md#public-sources-for-the-comparison) include external input
+and a MAIN/SUB setter. The [build target](https://github.com/webosbrew/webos-userland/blob/00a5f8721e15d5c10030b99b2f3e73e0c527bcce/CMakeLists.txt#L34-L36)
+names `AcbAPI` with major version 1. Its [setter](https://github.com/webosbrew/webos-userland/blob/00a5f8721e15d5c10030b99b2f3e73e0c527bcce/src/AcbAPI.lds#L23)
+resolves to `dummy`. The [C1 lookup](../device-tests/c1-journal.md#app-switching-library-lookup)
+checked `libAcb*.so*` and `libAppSwitch*.so*` with case variants in
+`/usr/lib`, `/lib`, `/bsp/usr/lib`, `/bsp/lib` and `/usr/local/lib`.
+Only the first two directories passed the read and search checks.
+
+On the saved 03.53.45 files, all five ELF dependency tables together
+contained 46 needed entries and 979 imports. None named AcbAPI,
+libacb or appswitching. The HDMI video sink imported the proxy's
+`setWindowId` and `setRenderReady`. The proxy imported the connector's
+`setSink`. These checks leave static linking, dynamic lookup and other
+files unknown. The SDK name alone gives us no managed C1 route.
+
+| C1 file | SHA-256 prefix | REA dependency evidence prefix |
+|---|---|---|
+| AV connector | `c7cffeb1437f` | `ev_294337746972` |
+| AV proxy | `bcbd9740e258` | `ev_895500c69e61` |
+| External-input service library | `7e497c76c377` | `ev_8f13c5154276` |
+| External-input integration | `4caec3536b68` | `ev_c69c52cf54bb` |
+| Video sink | `61fcee10303e` | `ev_18f0c56a3a35` |
+
+##### What writes the HDMI video role during startup?
+
+**Verified in six isolated C1 ARM replays.** We watched the actual video
+object's role field through the [window constructors](#can-the-app-select-sub0-directly-on-the-video-child)
+and first resource request. We supplied HDMI 1's hardware index 3,
+session, window, readiness, scheduling and any child command.
+Every constructor wrote 0 then 2 at `0x12008` and `0x12094`.
+All three untreated starts requested MAIN. With the local secondary
+command, `NormalWindow` wrote 4 at `0x19bd8`. Both `NoWindow` and
+`InitialWindow` wrote 4 at `0x1a0a4`. Each then requested three SUB
+units. No grant, physical input or app command delivery was simulated.
+
+Of 26 direct non-stack store candidates overlapping bytes 60–63 in
+the saved Thumb listing, five lie in words referenced as literals.
+The setter write at `0x1d17e` follows the **audio** lookup. The other
+three in that routine write zero to video, surface and audio respectively
+(`0x1d2a4/0x1d302/0x1d366`). No additional secondary video writer
+emerged. This scan does not cover arbitrary aliases or indirect addressing.
+
+Offline replay for both checks under `build/phase-2/c1-acb-20261225-001/`
+uses `python -B role.py` (`25af4664d821`), `role.json` (`c9028d407ba0`)
+and `native-evidence.json` (`8b2a29a77e1c`). The REA bundle retains
+the five ELF tables and a failed decompilation request. The instruction
+checks use the saved listing, Capstone and the ARM guest.
 
 ##### HDMI 4 startup replay
 
