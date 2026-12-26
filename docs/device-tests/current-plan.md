@@ -82,6 +82,7 @@ already proved the pane can show decoded video without starting A.
 | Route | What would reopen it |
 |---|---|
 | Managed HDMI player | Identify an app-permitted caller that reaches its own initialized physical HDMI video child before the first scaler request. Match the first three-unit SUB grant to that child, show MAIN stays unused and establish bounded teardown. [Early role replay](../research/c1-hdmi-interface-map.md#hdmi-4-startup-replay) · [Delivery limits](../research/c1-hdmi-interface-map.md#can-the-app-select-sub0-directly-on-the-video-child) |
+| [Move after startup](#hdmi-1-move-after-startup) | Show the same child changes role and keeps HDMI 1 live on SUB0 after independently verified MAIN release. |
 | Direct [picture lab](../build.md#direct-picture-lab) | **Unsafe to test.** Independently distinguish removal from blanking and keep SUB protected until removal through failure and client loss. The [loss handler](../research/c1-hdmi-interface-map.md#does-reassignment-wait-for-display-cleanup) allowed reassignment before display cleanup. Keep the lab unpackaged. |
 
 **InputCommon reads complete.** Both lookups are spent. The [stock launch
@@ -322,6 +323,14 @@ can replace an existing grant. Prefer fixed 60 Hz with VRR and FreeSync
 off for both sources. [Signal modes](../research/c1-hdmi-interface-map.md#when-does-hdmi-signal-mode-block-video-notifications)
 can consume the secondary scaler. Changing format alone does not reopen a trial.
 
+For the next eligible run, record each input’s active resolution, refresh rate,
+Game Optimizer and VRR/FreeSync state where known. A [1080p desktop still
+sent 4K60](c1-journal.md#hdmi-1-timing-on-home). Note SIMPLINK status and
+whether any HDMI-CEC devices are connected. Mark missing details `unknown`
+without extra queries or settings changes. [LG’s Dual PC Monitor limits](https://www.lg.com/it/supporto/supporto-prodotto/risoluzione-anomalie/help-library/cs-CT20154005-20152532939115/)
+for Game Optimizer and SIMPLINK apply to supported newer models. Their
+effect on C1 routing is unknown.
+
 ### Completed attempts
 
 | Leave closed | Reason |
@@ -335,8 +344,17 @@ can consume the secondary scaler. Changing format alone does not reopen a trial.
 ### HDMI 1 move after startup
 
 **Parked.** The [caller review](../research/c1-hdmi-interface-map.md#move-hdmi-1-to-sub0-before-opening-hdmi-4)
-found no app-permitted sender. Skip repeated level, property, window-ID
-and handle experiments. Keep the following order if new evidence arrives.
+found no app-permitted sender. The [shared-context replay](../research/c1-hdmi-interface-map.md#can-the-tv-enhancer-inset-leave-main-free)
+still updated the cached window after the client became inactive. Skip repeated
+level, property, window-ID, handle, layout, timer and format experiments.
+
+Look for a supported role change on the same video child or existing C1
+evidence from the [HDMI inset report](../research/prior-art.md#c1-hdmi-and-twitch-follow-up-2026-12-15).
+Separate initial motion before the stream starts from sustained motion
+after it ends. In either interval, match the same HDMI 1 context to SUB0
+and all three SUB units while independently confirming MAIN stays free.
+Before a trial, verify bounded cleanup on exit, error and client loss.
+Keep the following order if new evidence arrives.
 
 1. Establish an app-owned [physical port-1 open](../research/c1-hdmi-interface-map.md#can-the-playback-frontend-route-physical-hdmi-1-and-preserve-the-owner)
    and sound path. Distinguish fresh creation from boot-session adoption

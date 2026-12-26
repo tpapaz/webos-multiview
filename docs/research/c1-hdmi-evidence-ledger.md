@@ -319,13 +319,13 @@ Read the stages as decisions at the time. [Status](../../STATUS.md#one-next-step
 | 309. Other platforms | [OSE camera calls and `videoFrame`](c1-hdmi-interface-map.md#physical-hdmi-at-managed-load) supplied no protected frame handoff. [LG signage](prior-art.md#stock-lg-multi-view-and-physical-hdmi) assigns Main and Sub1 at the display. | Neither establishes a C1 app interface. Check the stock C1 launch path. |
 | 310. InputCommon binding | Both launch forms reach the same handler. The [binding lookup](../device-tests/c1-journal.md#inputcommon-launch-handler) showed that `GlobalVars` directly creates `LaunchParamDelegator`. | Check that exact component for a separate role request before window registration. |
 | 311. InputCommon launch | [The handler](c1-hdmi-interface-map.md#can-inputcommon-assign-a-secondary-hdmi-role-at-launch) supplied no early HDMI role. The display model requests the port switch before any queued foreground launch. | Close this caller. The physical secondary role and bounded cleanup remain unverified. No picture trial. |
+| 312. TV Enhancer shared context | In the [display replay](c1-hdmi-interface-map.md#can-the-tv-enhancer-inset-leave-main-free), MAIN disconnect left SUB0 listed but the HDMI client inactive. With fresh timing the [AV replay](c1-hdmi-interface-map.md#which-target-gets-the-mute-when-hdmi-1-leaves-main) requested SUB0 mute. Separately, the [same-app allocator](c1-hdmi-interface-map.md#does-the-same-app-get-main-back-when-the-second-player-leaves) regranted MAIN after a delivered offer and request. | Keep the [post-start move](../device-tests/current-plan.md#hdmi-1-move-after-startup) parked. No decoder connection result or physical playback evidence. Seek a supported role change on the same child or independent C1 evidence of continuity and release. |
 
 **December 25 checkpoint.** The [native app's report](../../native/phase2-hdmi-picture/session.cpp#L266)
 already keeps hardware release unknown after stop and close acknowledgments.
 No app change is needed. The interrupted exploratory response review remains
 unverified in [Status](../../STATUS.md#review-handoff) and is not being retried.
-Resume only for independent release evidence or a distinct permitted caller that
-delivers the physical child's secondary role before its first scaler request.
+The [startup and post-start gates](../../STATUS.md#one-next-step) remain separate.
 
 The [live capacity check](../device-tests/c1-journal.md#hdmi-receiver-capacity)
 confirmed four inputs and two video receivers for HDMI 4 and 1. Their

@@ -606,6 +606,36 @@ The [paired filter](../scripts/c1-hdmi-pair-activity.awk) has LF SHA-256
 The Windows sandbox could not load Git's AWK runtime (error 623).
 The paired replay and the suite passed outside it. No device connection.
 
+### C1 shared HDMI context
+
+For the [TV Enhancer comparison](research/c1-hdmi-interface-map.md#can-the-tv-enhancer-inset-leave-main-free),
+run `python -B build/phase-2/c1-context-only-display-20261225-001/mathcheck.py`
+from the repository root. Substitute each script below to verify its
+private receipt. All five matched twice on the host. The corrected
+replay enables ARM floating point for crop calculations and uses
+the stage 223 connector payloads (`0a3869d8c88e`).
+
+| Script / receipt | SHA-256 prefixes | Scope |
+|---|---|---|
+| `audit.py` / `initial.json` | `d02f4b507f7b` / `d2b61b972836` | Original comparison including simulator stops |
+| `mathcheck.py` / `resolved.json` | `722b1562dac0` / `c68fa3686538` | 12 corrected display cases |
+| `firstformat.py` / `firstformat.json` | `8a7be6063b20` / `4bd8acce56b6` | First valid format before or after MAIN disconnect |
+| `peerexit.py` / `peerexit.json` | `efac029f789d` / `0b3336b64744` | Four HDMI 4 departures |
+| `decoder.py` / `decoder.json` | `66da86acfe90` / `d3bf2b9e9301` | Two incomplete VDEC controls |
+
+Run `python -B build/phase-2/c1-context-delayed-exit-20261225-001/delayed.py`
+for the late MAIN disconnect (`d5ac0b2b74cd` / `897f61b6cc4d`). Substitute
+`shared.py` for both orders with one app ID (`78ac29b774c1` / `da57532c94ce`).
+Use `mode.py` there to compare the upstream SUB0 `outputMode` in the
+ordinary same-app order (`632fb1036207` / `f26969738ef5`).
+For the earlier saved sink and grant comparison, run
+`python -B build/phase-2/c1-inset-receipt-comparison-20261225-001/verify.py`
+(`964edbd824d9`, `summary.json` `8bc57312d2b9`). It reads archived JSON only.
+
+For the [ten AV mute cases](research/c1-hdmi-interface-map.md#which-target-gets-the-mute-when-hdmi-1-leaves-main),
+run `python -B build/phase-2/c1-context-av-20261225-001/audit.py`
+(script `08c90c2496f5`, receipt `39e1e4ca75ec`).
+
 ### C1 SUB0 handoff replay
 
 **Private offline replay, 2026-12-22.** From the repository root, the

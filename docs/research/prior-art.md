@@ -295,17 +295,49 @@ lists OLED48C1PSA, webOS 6.5.3, firmware 03.53.45. Our OLED55C14LB
 has the same firmware version. His [November 21 PiP notes](https://github.com/joaowatanabe/webos-tv-enhancer/blob/9230bc5bbeec8e4717d582cd3d3793dde7372de8/docs/specs/004-pip.md#L8-L24)
 report a game and a Twitch stream with either source in the inset.
 The launcher plays the stream itself. This pairing uses one physical HDMI
-receiver in use. The [source picker](https://github.com/joaowatanabe/webos-tv-enhancer/blob/9230bc5bbeec8e4717d582cd3d3793dde7372de8/app/pip/pip.js#L352-L357)
+receiver. The [source picker](https://github.com/joaowatanabe/webos-tv-enhancer/blob/9230bc5bbeec8e4717d582cd3d3793dde7372de8/app/pip/pip.js#L352-L357)
 explicitly rejects two HDMI inputs. That documents an app restriction.
 It cannot establish a hardware limit.
 
-**Verified in source.** The [HDMI inset path](https://github.com/joaowatanabe/webos-tv-enhancer/blob/9230bc5bbeec8e4717d582cd3d3793dde7372de8/app/system/pip.sh#L92-L123)
-keeps UTP open, selects the requested jack, finds an existing HDMI
-client for the app and connects that context to SUB0 after MAIN starts.
-It fixes `sourcePort` at 3, which matches [our HDMI 1 observation](c1-hdmi-interface-map.md#what-does-the-native-callers-fixed-port-5-select).
-HDMI 4 used 0. This section shows no check for release of MAIN_SCALER.
-We [replayed the display sequence offline](c1-hdmi-interface-map.md#can-a-second-display-connection-keep-hdmi-1-on-sub0).
-We did not run the script or copy upstream code.
+**Verified in source, 2026-12-25.** The [HDMI inset helper](https://github.com/joaowatanabe/webos-tv-enhancer/blob/9230bc5bbeec8e4717d582cd3d3793dde7372de8/app/system/pip.sh#L88-L134)
+selects the requested jack on the open UTP player. It separately takes
+the app's first HDMI display client without matching the port or session.
+It requests SUB0 for that context with `sourcePort` fixed at 3. On our C1,
+[HDMI 1 used 3 and HDMI 4 used 0](c1-hdmi-interface-map.md#what-does-the-native-callers-fixed-port-5-select).
+It checks the player's signal but discards the display replies. The resulting
+sink, fresh video metadata and release of MAIN remain unverified.
+We [replayed the display sequence offline](c1-hdmi-interface-map.md#can-a-second-display-connection-keep-hdmi-1-on-sub0)
+without running or copying upstream code.
+
+**Playback order.** The [inset runs first](https://github.com/joaowatanabe/webos-tv-enhancer/blob/9230bc5bbeec8e4717d582cd3d3793dde7372de8/app/pip/core.js#L34-L41).
+After HDMI setup returns, the app [waits 800 ms](https://github.com/joaowatanabe/webos-tv-enhancer/blob/9230bc5bbeec8e4717d582cd3d3793dde7372de8/app/pip/pip.js#L160-L168)
+without checking for a frame. If the [main stream URL lookup fails](https://github.com/joaowatanabe/webos-tv-enhancer/blob/9230bc5bbeec8e4717d582cd3d3793dde7372de8/app/pip/pip.js#L119-L132),
+the decoder may never start. [Step 6 of the author's plan](https://github.com/joaowatanabe/webos-tv-enhancer/blob/9230bc5bbeec8e4717d582cd3d3793dde7372de8/docs/superpowers/plans/2026-11-21-pip-fase-1.md#L236-L238)
+proposes checking whether HDMI keeps playing when a Twitch channel is
+offline. The plan records no outcome or confirmation that HDMI stayed in the inset.
+A [Twitch error retry](https://github.com/joaowatanabe/webos-tv-enhancer/blob/9230bc5bbeec8e4717d582cd3d3793dde7372de8/app/pip/pip.js#L215-L227)
+resolves a replacement URL before [clearing and reloading the same element](https://github.com/joaowatanabe/webos-tv-enhancer/blob/9230bc5bbeec8e4717d582cd3d3793dde7372de8/app/pip/pip.js#L75-L90).
+
+[Moving or resizing the inset](https://github.com/joaowatanabe/webos-tv-enhancer/blob/9230bc5bbeec8e4717d582cd3d3793dde7372de8/app/pip/pip.js#L206-L211)
+keeps HDMI open and [addresses the window by saved context alone](https://github.com/joaowatanabe/webos-tv-enhancer/blob/9230bc5bbeec8e4717d582cd3d3793dde7372de8/app/system/pip.sh#L137-L141).
+[Swapping panes](https://github.com/joaowatanabe/webos-tv-enhancer/blob/9230bc5bbeec8e4717d582cd3d3793dde7372de8/app/pip/pip.js#L262-L267)
+or [changing sources](https://github.com/joaowatanabe/webos-tv-enhancer/blob/9230bc5bbeec8e4717d582cd3d3793dde7372de8/app/pip/pip.js#L352-L363)
+[tears both players down before rebuilding](https://github.com/joaowatanabe/webos-tv-enhancer/blob/9230bc5bbeec8e4717d582cd3d3793dde7372de8/app/pip/pip.js#L135-L166).
+The [open question](https://github.com/joaowatanabe/webos-tv-enhancer/issues/1)
+is whether the original HDMI picture kept moving when only the stream closed.
+Motion before a stalled stream lookup completed would also help.
+To establish an [HDMI 1 move after startup](../device-tests/current-plan.md#hdmi-1-move-after-startup),
+match that same HDMI context to SUB0 and all three SUB units and
+independently confirm MAIN stayed free throughout the observed motion.
+
+**When the main stream closes.** The [C1 two-clip record](../device-tests/archive/lg-c1-phase-1.md#retained-log-ownership-attribution-2026-11-11)
+shows B's presentation allocation empty, A holding MAIN again, then B's
+decoder allocation empty (`c1-phase1-load-only-attribution-0.1.0.json`,
+source lines 4063, 4096 and 4194). These snapshots establish observation
+order only. In the [two-HDMI simulation](c1-hdmi-interface-map.md#does-the-queue-close-hdmi-1-or-give-it-main-back),
+HDMI 1 reclaimed MAIN after HDMI 4 released it and the model delivered
+the availability notice. Whether the HDMI inset receives that notice
+when a decoded stream releases MAIN remains unknown.
 
 **Provenance.** Excluded `tpapaz/webos-multiview` as an external result.
 GitHub lists the [other repository](https://github.com/joaowatanabe/webos-tv-enhancer)
@@ -331,7 +363,7 @@ before this review remains unknown.
 
 ## Community reports, 2026-12-25
 
-[Homebrew #50](https://github.com/webosbrew/apps-repo/issues/50) requests two HDMI ports with selectable audio and had no replies.
+[Homebrew #50](https://github.com/webosbrew/apps-repo/issues/50) requests two HDMI ports with selectable audio.
 In [#87](https://github.com/webosbrew/apps-repo/issues/87), the [webOS 8/9 report](https://github.com/webosbrew/apps-repo/issues/87#issuecomment-2563482634)
 describes Moonlight video trouble. The [reply](https://github.com/webosbrew/apps-repo/issues/87#issuecomment-2568651814)
 confirms the author added Kodi to the list and leaves [Kodi playback](https://github.com/webosbrew/apps-repo/issues/87#issuecomment-2567179721)

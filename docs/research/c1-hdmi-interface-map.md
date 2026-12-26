@@ -5146,6 +5146,64 @@ transport and lower hardware returns, and skips subscriber notifications.
 It never ran a live service, allocated a receiver, issued a device call
 or tested an app on the TV.
 
+### Can the TV Enhancer inset leave MAIN free?
+
+**No active HDMI 1 client survived with MAIN free in the OLED55C14LB
+03.53.45 display replay, 2026-12-25.** The [inset helper](https://github.com/joaowatanabe/webos-tv-enhancer/blob/9230bc5bbeec8e4717d582cd3d3793dde7372de8/app/system/pip.sh#L88-L123)
+reuses the HDMI context, selects port 3 and supplies a 1920×1080 crop
+and output rectangle. It polls signal without sending fresh video data.
+We used the [Starfish display fixture](#does-releasing-main-suppress-sub0)
+with one client, initially on MAIN, and no secondary role change.
+
+The original SUB0 request omitted [`outputMode`](https://github.com/joaowatanabe/webos-tv-enhancer/blob/9230bc5bbeec8e4717d582cd3d3793dde7372de8/app/system/pip.sh#L120).
+Adding `DISPLAY` to match all five fields in the ordinary same-app order
+left every recorded reply, AV request and display state unchanged. The
+handler read `context`, `source`, `sourcePort`, `sink` and `attribute`.
+The replay omitted layer stacking and audio routing.
+
+| Delivered to video output | HDMI 1 result |
+|---|---|
+| Attach SUB0, set the window by context, unblank SUB0 | Both sinks stayed connected. The client pointed to SUB0. Cached 1080p60 dimensions left SUB0 waiting for video data with mute mask 2. |
+| Deliver 60 Hz again, 50 Hz instead, or the first valid format after attachment | SUB0 cleared its mask and requested unmute. MAIN remained connected even when only SUB0 received the first format. |
+| Disconnect the original MAIN by sink and context | MAIN cleared. SUB0 still named HDMI 1 but the client became inactive. A clear mask became 1 and requested mute. Pending mask 2 became 3. Later metadata reduced 3 to 1. |
+| HDMI 4 connects on MAIN port 0, receives 60 Hz, then disconnects | After the original disconnect, SUB0 kept mask 1 or 3. Direct replacement of occupied MAIN also deactivated the client but left mask 0 or 2. Neither exit reactivated HDMI 1. |
+
+Even after MAIN disconnected, a [corner change](https://github.com/joaowatanabe/webos-tv-enhancer/blob/9230bc5bbeec8e4717d582cd3d3793dde7372de8/app/system/pip.sh#L137-L141)
+reached the SUB0 window callback and updated the cached rectangle.
+[Stage 221](#does-the-receiver-losing-main-still-report-fresh-timing)
+emitted the matching MAIN disconnect before release and peer connect.
+[Stage 223](#does-video-output-reuse-the-old-window-on-sub0) imposed
+that delivery order. Actual service processing order remains unknown.
+
+With fresh 50 Hz data on SUB0, delaying HDMI 1's original disconnect
+until just after HDMI 4 connected returned error 69 (`Not connected client`).
+It sent no AV request and left HDMI 4 active on MAIN. After HDMI 4 exited,
+HDMI 1 was inactive with SUB0 mask 0, as in direct replacement. Processing
+the disconnect first left mask 1. Giving both contexts one app ID changed
+neither result. The display replay did not simulate app lifecycle events.
+
+The [offline checks](../build.md#c1-shared-hdmi-context) measured
+display flags, callbacks and AV requests only. They establish no scaler
+grant, effective unmute, layer order or moving picture. The separate
+VDEC control stopped at provider connect for both modeled responses to
+the outgoing `Rgb444` setting. Decoder replacement remains untested.
+
+### Which target gets the mute when HDMI 1 leaves MAIN?
+
+**SUB0, offline on OLED55C14LB firmware 03.53.45.** The [AV manager](#can-the-same-video-mute-caller-control-both-panes-independently)
+replaced HDMI 1's single video mute target from scaler 0 to 1 without a
+driver write. With fresh 50 Hz data before departure, the original MAIN
+disconnect requested SUB0 mute before removing the target. With cached
+data alone, the mute request was already in effect in the model.
+The direct replacement control omitted that
+disconnect and kept the target. HDMI 4's exit changed only its own target.
+
+The [ten cases](../build.md#c1-shared-hdmi-context) delivered the saved
+requests in order with registered contexts and one modeled caller.
+The host treated assignment of identical `scaler` strings as a no-op.
+These simulated video controls leave speaker volume untouched. They
+establish no actual delivery, live picture, secondary role or grant release.
+
 ### Can HDMI 1 keep feeding SUB0 when HDMI 4 takes MAIN?
 
 **Candidate on OLED55C14LB, 03.53.45, 2026-12-15.** The saved code can
@@ -5518,6 +5576,44 @@ or TV access was involved.
 
 **Follow-up.** The [linked central replay](#can-hdmi-4-get-a-central-receiver-while-hdmi-1-keeps-its-own)
 below checks the missing receiver request and policy target.
+
+### Does the same app get MAIN back when the second player leaves?
+
+**Yes in the simulated allocator, conditional on delivery.** On 2026-12-25
+both [same-app variants](#which-child-receives-foreground) matched the saved
+OLED55C14LB 03.53.45 fixture through HDMI 4 taking MAIN[0] at distinct
+activity ticks (35000, 40000, 50000, 60000). We then supplied only HDMI 4's
+presentation release, before the foreground controls. Both scaler rows
+were empty. The server published one `resourcesStatus_video` offer for
+MAIN[0] to HDMI 1. Both synthetic receiver allocations stayed unchanged.
+
+The [queue fixture](#does-the-queue-close-hdmi-1-or-give-it-main-back)
+first supplied the policy reply and release. A second pass checked the
+child's actual reply and release against those inputs, then forwarded
+the server's offer. The child requested one MAIN scaler. The harness
+forwarded activity at the unchanged final tick and submitted that request.
+Only then did the queue grant HDMI 1 MAIN[0] again with no waiter.
+This matched the ungrouped `later` outcome despite different clocks.
+We stopped at server `acquireComplete`. The child fixture intercepts
+acquisition before completion delivery. No reconnect, SUB role, pixels
+or restoration were verified.
+
+**Separate saved observations.** In the [November 18 capture](#does-the-stock-hdmi-caller-supply-a-registered-parent),
+the video child linked to the VDEC requester asked for MAIN_SCALER at
+623/628. Completion messages at 650/651 preceded MAIN connect 653/661.
+The projection retained neither grant indices nor releases. In the mixed
+SMP/NDL log (`5877ce431de7`), B's presentation was empty at lines 4063/4071
+and A held MAIN again at 4090/4096. Neither record shows that stopping
+a decoder or Twitch stream triggers an offer to HDMI.
+
+**Reproduce offline** under ignored `build/phase-2/`. Run `python -B order.py`
+and `python -B compare.py 0 distinct` in `c1-presentation-order-20261225-001/`,
+then `python -B delivery.py 0 distinct` in `c1-presentation-delivery-20261225-001/`.
+Repeat both flagged commands with `1`. SHA-256 prefixes for the runners
+in order are `e08a5a9a94c6`, `12174802fea0`, `a049fbc5150d`. Saved
+`order.json` is `815f0179a43d`. The two directories' `status0.json` and
+`status1.json` pairs are `99be2e52506a` / `942a6ebdde34` and
+`73597876cc35` / `6dc870807ca1`. Receipts include source hashes.
 
 ### Can HDMI 4 get a central receiver while HDMI 1 keeps its own?
 

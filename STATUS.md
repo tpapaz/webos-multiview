@@ -9,23 +9,31 @@ cleanup. The [roadmap](ROADMAP.md#phase-2-route-to-two-pictures) then
 pairs the laptop on HDMI 1 with the PS5 on HDMI 4, targeting 1080p60
 on each. HDMI 1 + HDMI 2 requires separate proof.
 
-**Research through stage 311. No picture trial is ready.** Each HDMI input has
+**Research through stage 312. No picture trial is ready.** Each HDMI input has
 played individually. Both produced [fresh packets](docs/device-tests/c1-journal.md#paired-hdmi-packet-activity)
 during the paired check. We have yet to see two independently moving
 HDMI pictures or a physical HDMI picture on SUB0.
 
 ## One next step
 
-**Find a distinct caller the app can use or independent evidence of release.**
-Both launch forms reach the [same C1 InputCommon handler](docs/research/c1-hdmi-interface-map.md#can-inputcommon-assign-a-secondary-hdmi-role-at-launch).
-Neither supplies a secondary HDMI role. The display model requests the
-port switch before forwarding a queued foreground launch. The code
-establishes local call order only. First scaler timing remains unknown.
+**Find a supported way for the app to change its own HDMI 1 video child's
+role.** Alternatively, look for existing C1 evidence of that same child
+keeping HDMI 1 live on SUB0 with MAIN independently confirmed free,
+before a companion stream starts or after it ends.
 
-**Reopening gate.** For [HDMI 1 on SUB0](docs/device-tests/current-plan.md#hdmi-1-alone-on-sub0),
+In the [TV Enhancer display replay](docs/research/c1-hdmi-interface-map.md#can-the-tv-enhancer-inset-leave-main-free),
+disconnecting MAIN left SUB0 listed but the HDMI client inactive.
+With fresh timing, the [AV replay](docs/research/c1-hdmi-interface-map.md#which-target-gets-the-mute-when-hdmi-1-leaves-main)
+requested SUB0 mute on that disconnect.
+The decoder control stopped before connection. This offline result
+leaves the reported HDMI and Twitch pairing unresolved.
+
+**Reopening gate.** For [startup on SUB0](docs/device-tests/current-plan.md#hdmi-1-alone-on-sub0),
 show how the app delivers the secondary role to its initialized HDMI video
 child before the first scaler request. Match all three SUB units to that
-child with MAIN free and verify bounded cleanup through client loss.
+child with MAIN free. A [move after startup](docs/device-tests/current-plan.md#hdmi-1-move-after-startup)
+requires independent evidence of MAIN release. Both need bounded cleanup
+through client loss before a trial.
 A separate frame path must preserve HDMI 4 on MAIN, protect a completed
 HDMI 1 frame from reuse until release and bound both writer and reader shutdown.
 
@@ -63,7 +71,7 @@ remain separate evidence. A true wrapper reply cannot establish release.
 
 **Skip completed work.** Do not repeat the InputCommon lookups or vary that
 app's launch parameters. Skip paired packet checks, layout variations,
-address polling, timed retries and [closed capture routes](docs/device-tests/current-plan.md#separate-capture-candidate).
+format changes alone, address polling, timed retries and [closed capture routes](docs/device-tests/current-plan.md#separate-capture-candidate).
 See the [decision history](docs/research/c1-hdmi-evidence-ledger.md#research-history)
 for route changes and the [offline checks](docs/build.md#c1-dual-processing-replays)
 for scripts and receipt hashes.
@@ -92,7 +100,7 @@ confirmed standby after each, most recently at 11:46:03 UTC. No picture trial ra
 | Route | Disposition and evidence needed to reopen |
 |---|---|
 | HDMI 4 + silent local clip | **Candidate.** [Native 0.1.13](docs/device-tests/c1-journal.md#hdmi-4-and-silent-clip-0113-lifecycle) already combines the paths. Idle lifecycle passed. [Preflight](docs/device-tests/c1-journal.md#hdmi-4-and-silent-clip-playback-preflight) found 0/4 UTP methods covered and submitted zero launches. Keep native playback parked. [Browser trial parked](docs/device-tests/current-plan.md#hdmi-4-and-a-silent-local-clip). |
-| [HDMI 1 on SUB0](docs/device-tests/current-plan.md#hdmi-1-alone-on-sub0) | **Unsafe to test.** The direct lab needs independent evidence of removal and protection against early reassignment on failure or client loss. A managed HDMI path needs an app-permitted way to select SUB before the first scaler request and verified cleanup. |
+| [HDMI 1 on SUB0](docs/device-tests/current-plan.md#hdmi-1-alone-on-sub0) | **Unsafe to test.** The direct lab needs independent evidence of removal and protection against early reassignment on failure or client loss. A managed HDMI path needs verified cleanup and a supported secondary role at startup or a [verified move](docs/device-tests/current-plan.md#hdmi-1-move-after-startup). |
 | [HDMI 4 + HDMI 1](docs/device-tests/current-plan.md#hdmi-4-and-hdmi-1) | **Unknown.** Prove one physical input on SUB first. Require distinct live receivers and display paths, overlapping motion and continuity when either closes. |
 | [HDMI 1 + HDMI 2](docs/device-tests/archive/c1-dual-hdmi-design.md) | **Parked.** Establish the second port’s own receiver and secondary presentation. Results from other ports cannot qualify this pair. |
 | [HDMI 4 + tuner](docs/device-tests/current-plan.md#hdmi-4-and-a-live-tv-channel) / [two channels](docs/device-tests/current-plan.md#two-built-in-tv-channels) | The tuner replaced HDMI 4. A separate output or a second tuner service with its own decoder remains unproven. |
